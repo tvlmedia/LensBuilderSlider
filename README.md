@@ -2,7 +2,7 @@
 
 Open `index.html` in a browser. No installation or server is required.
 
-The diagram shows a meridional cross-section with two ray bundles from infinity. Use the sliders or enter values directly to edit the lens radii, thicknesses, and air gap. A positive radius has its center of curvature toward the sensor. Enter 0 for a flat surface. Use **Add element** to append a lens. The cards follow the optical order from left to right. Use the arrow buttons to reorder the lens and iris cards.
+The diagram shows a meridional cross-section with two ray bundles from infinity. Use the sliders or enter values directly to edit the lens radii, thicknesses, and air gap. A positive radius has its center of curvature toward the sensor. Enter 0 for a flat surface. Curved surfaces support signed radii down to 1 mm in magnitude. A spherical surface cannot extend farther from the axis than its radius, so both faces of an element narrow automatically if either radius is smaller than the default 12 mm semi-diameter. Use **Add element** to append a lens. The cards follow the optical order from left to right. Use the arrow buttons to reorder the lens and iris cards.
 
 Move the **Iris** card with its arrow buttons to place it before, between, or after the lenses. Between lenses, it sits at the center of the available air gap. If there is insufficient clearance for the iris, increase the air gap.
 

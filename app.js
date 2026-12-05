@@ -54,6 +54,7 @@ const mm = value => format.format(value) + " mm";
 const sensorSize = (width, height) =>
   sensorFormat.format(width) + " × " + sensorFormat.format(height) + " mm";
 const radius = power => power === 0 ? 0 : 1000 / power;
+const maxCurvature = 1000;
 const inputFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3, useGrouping: false });
 
 for (const [name, [width, height]] of Object.entries(formats)) {
@@ -80,7 +81,7 @@ function slider(box, state, key, name, min, max, step, unit = "mm", isRadius = f
   label.textContent = name;
   field.type = "text";
   field.inputMode = "decimal";
-  field.title = isRadius ? "Radius in mm. Enter 0 for a flat surface." : name + " in " + unit;
+  field.title = isRadius ? "Radius in mm. Enter 0 for a flat surface or a signed radius of at least 1 mm in magnitude." : name + " in " + unit;
   const entry = document.createElement("div");
   entry.className = "entry";
   const units = document.createElement("span");
@@ -93,13 +94,14 @@ function slider(box, state, key, name, min, max, step, unit = "mm", isRadius = f
   range.setAttribute("aria-label", name);
   const displayValue = () => isRadius ? radius(state[key]) : state[key];
   function sync(updateField = true) {
-    range.value = state[key];
+    range.value = isRadius ? max * Math.cbrt(state[key] / maxCurvature) : state[key];
     range.setAttribute("aria-valuetext", inputFormat.format(displayValue()) + " " + unit);
     if (updateField) field.value = inputFormat.format(displayValue());
   }
   sync();
   range.addEventListener("input", () => {
-    state[key] = range.valueAsNumber;
+    const position = range.valueAsNumber;
+    state[key] = isRadius ? maxCurvature * (position / max) ** 3 : position;
     sync();
     draw();
   });
@@ -108,7 +110,8 @@ function slider(box, state, key, name, min, max, step, unit = "mm", isRadius = f
     if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw)) return;
     const value = Number(raw);
     const next = isRadius && value !== 0 ? 1000 / value : value;
-    if (!Number.isFinite(next) || next < min || next > max) return;
+    const inRange = isRadius ? Math.abs(next) <= maxCurvature : next >= min && next <= max;
+    if (!Number.isFinite(next) || !inRange) return;
     state[key] = next;
     sync(false);
     draw();
@@ -169,8 +172,8 @@ function renderAssembly(focusId) {
     });
     glassLabel.append(glassSelect);
     box.append(glassLabel);
-    slider(box, element, "front", "Front radius", -35, 35, 0.01, "mm", true);
-    slider(box, element, "back", "Rear radius", -35, 35, 0.01, "mm", true);
+    slider(box, element, "front", "Front radius", -100, 100, 0.01, "mm", true);
+    slider(box, element, "back", "Rear radius", -100, 100, 0.01, "mm", true);
     slider(box, element, "thickness", "Thickness", 1, 18, 0.1);
     const gap = airGaps[lensIndex++];
     if (gap) slider(box, gap, "width", "Air gap", 0.5, 28, 0.1);
@@ -208,28 +211,33 @@ focusSensor();
 function surfaces() {
   let x = 0;
   return assembly.filter(element => element !== irisItem).flatMap((element, index) => {
-    const front = { x, r: radius(element.front), n: glassIndices[element.glass] };
+    const frontRadius = radius(element.front);
+    const rearRadius = radius(element.back);
+    const height = Math.min(semiDiameter, Math.abs(frontRadius) || Infinity, Math.abs(rearRadius) || Infinity);
+    const front = { x, r: frontRadius, n: glassIndices[element.glass], height };
     x += element.thickness;
-    const back = { x, r: radius(element.back), n: 1 };
+    const back = { x, r: rearRadius, n: 1, height };
     x += airGaps[index]?.width ?? 0;
     return [front, back];
   });
 }
 
 function sag(r, y) {
-  return r === 0 ? 0 : y * y / (r * (1 + Math.sqrt(1 - (y / r) ** 2)));
+  return r === 0 ? 0 : y * y / (r * (1 + Math.sqrt(Math.max(0, 1 - (y / r) ** 2))));
 }
 
 function propagate(profile, height = 1, slope = 0) {
   let x = 0;
   let n = 1;
+  let inputLimit = Infinity;
   for (const surface of profile) {
     height += (surface.x - x) * slope / n;
+    if (surface.height && height !== 0) inputLimit = Math.min(inputLimit, surface.height / Math.abs(height));
     if (surface.r) slope -= height * (surface.n - n) / surface.r;
     x = surface.x;
     n = surface.n;
   }
-  return { height, slope, x };
+  return { height, slope, x, inputLimit };
 }
 
 function paraxial(profile) {
@@ -240,10 +248,10 @@ function paraxial(profile) {
 function irisPlane(profile, stopIndex) {
   if (stopIndex === 0) return frontIrisX;
   const rear = profile[stopIndex - 1];
-  const left = rear.x + Math.max(0, sag(rear.r, semiDiameter));
+  const left = rear.x + Math.max(0, sag(rear.r, rear.height));
   if (stopIndex === profile.length) return left + 0.1;
   const front = profile[stopIndex];
-  const right = front.x + Math.min(0, sag(front.r, semiDiameter));
+  const right = front.x + Math.min(0, sag(front.r, front.height));
   return right > left ? (left + right) / 2 : null;
 }
 
@@ -276,18 +284,19 @@ function trace(profile, stop, y, angle, start, end) {
   for (const surface of profile) {
     const next = hit(point, direction, surface);
     if (!next) return path;
+    if (next[0] > end) break;
     path.push(next);
     if (surface === stop) {
       if (Math.abs(next[1]) > settings.aperture / 2 + 1e-8) return path;
       point = next;
       continue;
     }
-    if (Math.abs(next[1]) > semiDiameter) {
+    if (Math.abs(next[1]) > surface.height + 1e-8) {
       path.pop();
       return path;
     }
     const ny = surface.r ? -next[1] / surface.r : 0;
-    const nx = Math.sqrt(1 - ny * ny);
+    const nx = Math.sqrt(Math.max(0, 1 - ny * ny));
     const tangent = (direction[1] * nx - direction[0] * ny) * n / surface.n;
     if (Math.abs(tangent) >= 1) return path;
     const normal = Math.sqrt(1 - tangent * tangent);
@@ -304,17 +313,19 @@ function draw() {
   const profile = surfaces();
   const stopIndex = 2 * assembly.indexOf(irisItem);
   const irisX = irisPlane(profile, stopIndex);
-  const stop = { x: irisX, r: 0, n: 1 };
+  const stop = { x: irisX, r: 0, n: 1, height: settings.aperture / 2 };
   const rayProfile = [...profile];
   rayProfile.splice(stopIndex, 0, stop);
   const beforeStop = rayProfile.slice(0, stopIndex + 1);
   const pupilScale = irisX === null ? NaN : propagate(beforeStop).height;
-  const pupilDiameter = Math.min(2 * semiDiameter, settings.aperture / Math.abs(pupilScale));
+  const pupilDiameter = irisX === null ? NaN : 2 * propagate(rayProfile).inputLimit;
   const last = profile.at(-1).x;
   const { focalLength, focus } = paraxial(profile);
   const overlaps = profile.some((surface, index) => {
     const next = profile[index + 1];
-    return next && surface.x + sag(surface.r, semiDiameter) >= next.x + sag(next.r, semiDiameter);
+    if (!next) return false;
+    const edge = Math.min(surface.height, next.height);
+    return surface.x + sag(surface.r, edge) >= next.x + sag(next.r, edge);
   });
   const focusDistance = focus - last;
   refocus.disabled = overlaps || focalLength <= 0 || !Number.isFinite(focusDistance) ||
@@ -366,7 +377,7 @@ function draw() {
     const left = profile[i];
     const right = profile[i + 1];
     const edge = surface => Array.from({ length: 41 }, (_, j) => {
-      const y = semiDiameter * (j / 20 - 1);
+      const y = surface.height * (j / 20 - 1);
       return [surface.x + sag(surface.r, y), y];
     });
     path([...edge(left), ...edge(right).reverse()], "#7794a7", "#233b4d");
