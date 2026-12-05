@@ -51,10 +51,5 @@ button:disabled { opacity: .4; cursor: default; }
 #controls > fieldset > button { margin-top: 10px; }
 .legend span:nth-child(4)::before { background: #adcfac; }
 input[type=range] { width: 100%; margin: 0; grid-column: 1 / -1; accent-color: var(--axis); }
-@media (min-width: 800px) {
-  #controls { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  #controls > fieldset { grid-column: span 2; }
-  #controls > .element { grid-column: span 3; }
-}
-.parameter[hidden] { display: none; }
-fieldset > select { max-width: 100%; margin-top: 10px; }
+.assembly-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+#controls { margin-top: 10px; }

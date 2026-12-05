@@ -12,14 +12,19 @@ const glassIndices = {
   "N-SF6": 1.80518,
   "N-SF10": 1.72828,
   "N-SF11": 1.78472,
+  "N-LAK22": 1.65113,
   "N-LASF9": 1.85025,
 };
 const semiDiameter = 12;
 const transmission = 0.9;
-const elements = [
+const irisItem = { id: "iris" };
+const assembly = [
+  irisItem,
   { id: 1, glass: "Generic glass", front: 20, back: -20, thickness: 8 },
   { id: 2, glass: "Generic glass", front: -12, back: -25, thickness: 5 },
 ];
+const airGaps = [{ width: 3 }];
+let nextElementId = 3;
 const formats = {
   "Full frame": [36, 24],
   "APS-C": [23.6, 15.7],
@@ -34,7 +39,7 @@ const formats = {
   "ARRI ALEXA 265": [54.12, 25.58],
   "Sony VENICE 65": [53.75, 35.83],
 };
-const settings = { aperture: 16, angle: 12, gap: 3, sensorDistance: 25, irisPosition: 50 };
+const settings = { aperture: 16, angle: 12, sensorDistance: 25 };
 const frontIrisX = -3;
 const sensor = document.querySelector("#sensor");
 const canvas = document.querySelector("#diagram");
@@ -117,36 +122,45 @@ function slider(box, state, key, name, min, max, step, unit = "mm", isRadius = f
   return sync;
 }
 
-function renderElements(focusId) {
-  controls.querySelectorAll(".element").forEach(box => box.remove());
-  elements.forEach((element, index) => {
-    const box = panel("Element " + element.id);
-    box.className = "element";
-    controls.insertBefore(box, iris);
+function renderAssembly(focusId) {
+  controls.querySelectorAll(".assembly-item").forEach(box => box.remove());
+  let lensIndex = 0;
+  assembly.forEach((element, index) => {
+    const isIris = element === irisItem;
+    const name = isIris ? "Iris" : "Element " + element.id;
+    const box = panel(name);
+    box.className = "assembly-item";
+    controls.insertBefore(box, rays);
     const order = document.createElement("div");
     order.className = "order";
     for (const [offset, text, direction] of [[-1, "←", "left"], [1, "→", "right"]]) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = text;
-      button.setAttribute("aria-label", "Move element " + element.id + " " + direction);
+      button.setAttribute("aria-label", "Move " + name + " " + direction);
       const target = index + offset;
-      button.disabled = target < 0 || target >= elements.length;
+      button.disabled = target < 0 || target >= assembly.length;
       button.addEventListener("click", () => {
-        [elements[index], elements[target]] = [elements[target], elements[index]];
-        renderElements(element.id);
+        [assembly[index], assembly[target]] = [assembly[target], assembly[index]];
+        renderAssembly(element.id);
         draw();
       });
       order.append(button);
       if (element.id === focusId && !button.disabled) queueMicrotask(() => button.focus());
     }
     box.append(order);
+
+    if (isIris) {
+      slider(box, settings, "aperture", "Opening diameter", 2, 24, 0.1);
+      return;
+    }
+
     const glassLabel = document.createElement("label");
     glassLabel.className = "glass";
     glassLabel.textContent = "Glass";
     const glassSelect = document.createElement("select");
-    for (const [name, index] of Object.entries(glassIndices)) {
-      glassSelect.add(new Option(name + " · " + index, name));
+    for (const [glassName, refractiveIndex] of Object.entries(glassIndices)) {
+      glassSelect.add(new Option(glassName + " · " + refractiveIndex, glassName));
     }
     glassSelect.value = element.glass;
     glassSelect.addEventListener("change", () => {
@@ -158,22 +172,19 @@ function renderElements(focusId) {
     slider(box, element, "front", "Front radius", -35, 35, 0.01, "mm", true);
     slider(box, element, "back", "Rear radius", -35, 35, 0.01, "mm", true);
     slider(box, element, "thickness", "Thickness", 1, 18, 0.1);
-    if (index < elements.length - 1) {
-      slider(box, settings, "gap", "Air gap", 0.5, 28, 0.1);
-    }
+    const gap = airGaps[lensIndex++];
+    if (gap) slider(box, gap, "width", "Air gap", 0.5, 28, 0.1);
   });
 }
 
-const iris = panel("Iris");
-slider(iris, settings, "aperture", "Opening diameter", 2, 24, 0.1);
-const irisLocation = document.createElement("select");
-irisLocation.setAttribute("aria-label", "Iris location");
-irisLocation.add(new Option("In front of the lens", "front"));
-irisLocation.add(new Option("Between elements", "between"));
-iris.append(irisLocation);
-slider(iris, settings, "irisPosition", "Position in air gap", 0, 100, 1, "%");
-const irisPositionRow = iris.lastElementChild;
-irisLocation.addEventListener("change", draw);
+document.querySelector("#add-element").addEventListener("click", () => {
+  const element = { id: nextElementId++, glass: "Generic glass", front: 10, back: -10, thickness: 5 };
+  assembly.push(element);
+  airGaps.push({ width: 3 });
+  renderAssembly(element.id);
+  draw();
+});
+
 const rays = panel("Ray bundles");
 slider(rays, settings, "angle", "Field angle", 1, 25, 1, "°");
 const sensorPanel = panel("Sensor position");
@@ -191,16 +202,16 @@ refocus.addEventListener("click", () => {
   focusSensor();
   draw();
 });
-renderElements();
+renderAssembly();
 focusSensor();
 
 function surfaces() {
   let x = 0;
-  return elements.flatMap(element => {
+  return assembly.filter(element => element !== irisItem).flatMap((element, index) => {
     const front = { x, r: radius(element.front), n: glassIndices[element.glass] };
     x += element.thickness;
     const back = { x, r: radius(element.back), n: 1 };
-    x += settings.gap;
+    x += airGaps[index]?.width ?? 0;
     return [front, back];
   });
 }
@@ -226,14 +237,14 @@ function paraxial(profile) {
   return { focalLength: -1 / slope, focus: x - height / slope };
 }
 
-function irisPlane(profile) {
-  if (irisLocation.value === "front") return frontIrisX;
-  const rear = profile[1];
-  const front = profile[2];
+function irisPlane(profile, stopIndex) {
+  if (stopIndex === 0) return frontIrisX;
+  const rear = profile[stopIndex - 1];
   const left = rear.x + Math.max(0, sag(rear.r, semiDiameter));
+  if (stopIndex === profile.length) return left + 0.1;
+  const front = profile[stopIndex];
   const right = front.x + Math.min(0, sag(front.r, semiDiameter));
-  if (right - left <= 0.02) return null;
-  return left + 0.01 + (right - left - 0.02) * settings.irisPosition / 100;
+  return right > left ? (left + right) / 2 : null;
 }
 
 function hit(point, direction, surface) {
@@ -291,12 +302,12 @@ function trace(profile, stop, y, angle, start, end) {
 
 function draw() {
   const profile = surfaces();
-  irisPositionRow.hidden = irisLocation.value !== "between";
-  const irisX = irisPlane(profile);
+  const stopIndex = 2 * assembly.indexOf(irisItem);
+  const irisX = irisPlane(profile, stopIndex);
   const stop = { x: irisX, r: 0, n: 1 };
   const rayProfile = [...profile];
-  rayProfile.splice(irisLocation.value === "between" ? 2 : 0, 0, stop);
-  const beforeStop = rayProfile.slice(0, rayProfile.indexOf(stop) + 1);
+  rayProfile.splice(stopIndex, 0, stop);
+  const beforeStop = rayProfile.slice(0, stopIndex + 1);
   const pupilScale = irisX === null ? NaN : propagate(beforeStop).height;
   const pupilDiameter = Math.min(2 * semiDiameter, settings.aperture / Math.abs(pupilScale));
   const last = profile.at(-1).x;
