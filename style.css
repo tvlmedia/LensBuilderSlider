@@ -46,6 +46,8 @@ legend { padding: 0 6px; font-size: .88rem; font-weight: 650; }
 button { cursor: pointer; font-size: .82rem; }
 button:disabled { opacity: .4; cursor: default; }
 .order { display: flex; gap: 6px; justify-content: flex-end; }
+.glass { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: .82rem; }
+.glass select { min-width: 0; }
 #controls > fieldset > button { margin-top: 10px; }
 .legend span:nth-child(4)::before { background: #adcfac; }
 input[type=range] { width: 100%; margin: 0; grid-column: 1 / -1; accent-color: var(--axis); }

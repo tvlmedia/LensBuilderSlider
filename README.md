@@ -8,4 +8,6 @@ In the Iris panel, choose whether the iris sits in front of the lens or between 
 
 Sensor distance is measured from the vertex of the final lens surface. Use **Set to focus** to move the sensor to the paraxial focus. The sensor height determines the length of the sensor line in the cross-section.
 
-The T-stop estimate uses the paraxial entrance pupil and 90% light transmission. Both elements have a fixed refractive index of 1.52. Numeric fields accept both a decimal point and a decimal comma.
+Choose each element's glass from the **Glass** menu. The SCHOTT presets use refractive indices at 587.6 nm from the original Lens Builder catalog. The raytrace uses that single wavelength. Both elements start with generic glass at an index of 1.52.
+
+The T-stop estimate uses the paraxial entrance pupil and 90% light transmission. Numeric fields accept both a decimal point and a decimal comma.

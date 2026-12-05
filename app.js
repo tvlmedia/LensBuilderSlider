@@ -1,11 +1,24 @@
 "use strict";
 
-const glass = 1.52;
+// Refractive indices at the d line (587.6 nm), from the Lens Builder SCHOTT catalog.
+const glassIndices = {
+  "Generic glass": 1.52,
+  "N-BK7": 1.5168,
+  "N-BAK4": 1.56883,
+  "N-SK16": 1.62041,
+  "N-PK52A": 1.497,
+  "N-F2": 1.62005,
+  "N-SF5": 1.67271,
+  "N-SF6": 1.80518,
+  "N-SF10": 1.72828,
+  "N-SF11": 1.78472,
+  "N-LASF9": 1.85025,
+};
 const semiDiameter = 12;
 const transmission = 0.9;
 const elements = [
-  { id: 1, front: 20, back: -20, thickness: 8 },
-  { id: 2, front: -12, back: -25, thickness: 5 },
+  { id: 1, glass: "Generic glass", front: 20, back: -20, thickness: 8 },
+  { id: 2, glass: "Generic glass", front: -12, back: -25, thickness: 5 },
 ];
 const formats = {
   "Full frame": [36, 24],
@@ -128,6 +141,20 @@ function renderElements(focusId) {
       if (element.id === focusId && !button.disabled) queueMicrotask(() => button.focus());
     }
     box.append(order);
+    const glassLabel = document.createElement("label");
+    glassLabel.className = "glass";
+    glassLabel.textContent = "Glass";
+    const glassSelect = document.createElement("select");
+    for (const [name, index] of Object.entries(glassIndices)) {
+      glassSelect.add(new Option(name + " · " + index, name));
+    }
+    glassSelect.value = element.glass;
+    glassSelect.addEventListener("change", () => {
+      element.glass = glassSelect.value;
+      draw();
+    });
+    glassLabel.append(glassSelect);
+    box.append(glassLabel);
     slider(box, element, "front", "Front radius", -35, 35, 0.01, "mm", true);
     slider(box, element, "back", "Rear radius", -35, 35, 0.01, "mm", true);
     slider(box, element, "thickness", "Thickness", 1, 18, 0.1);
@@ -170,7 +197,7 @@ focusSensor();
 function surfaces() {
   let x = 0;
   return elements.flatMap(element => {
-    const front = { x, r: radius(element.front), n: glass };
+    const front = { x, r: radius(element.front), n: glassIndices[element.glass] };
     x += element.thickness;
     const back = { x, r: radius(element.back), n: 1 };
     x += settings.gap;
