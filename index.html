@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lens Builder Slider</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Lens Builder</h1>
+      <div class="summary">
+        <div><span>Brandpuntsafstand</span><strong id="focal"></strong></div>
+        <div><span>T-stop · schatting</span><strong id="tstop"></strong></div>
+        <label>Sensor<select id="sensor"></select></label>
+      </div>
+    </header>
+    <section class="diagram" aria-label="Raytracing">
+      <div class="legend"><span>Op de as</span><span>Onder een hoek</span><span>Sensor</span></div>
+      <canvas id="diagram" role="img"></canvas>
+      <p id="status" role="status" hidden></p>
+    </section>
+    <section id="controls" aria-label="Lensinstellingen"></section>
+  </main>
+</body>
+</html>
