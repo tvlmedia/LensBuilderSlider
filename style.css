@@ -53,3 +53,4 @@ button:disabled { opacity: .4; cursor: default; }
 input[type=range] { width: 100%; margin: 0; grid-column: 1 / -1; accent-color: var(--axis); }
 .assembly-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
 #controls { margin-top: 10px; }
+#save-status { color: var(--field); font-size: .85rem; }

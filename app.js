@@ -42,6 +42,8 @@ const formats = {
 const settings = { aperture: 16, angle: 12, sensorDistance: 25 };
 const frontIrisX = -3;
 const sensor = document.querySelector("#sensor");
+const saveStatus = document.querySelector("#save-status");
+const storageKey = "lens-builder-slider.design.v1";
 const canvas = document.querySelector("#diagram");
 const ctx = canvas.getContext("2d");
 const focal = document.querySelector("#focal");
@@ -60,6 +62,44 @@ const inputFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3, u
 for (const [name, [width, height]] of Object.entries(formats)) {
   sensor.add(new Option(name + " · " + sensorSize(width, height), name));
 }
+
+function restoreDesign() {
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem(storageKey));
+  } catch {
+    return false;
+  }
+  if (!saved || !Array.isArray(saved.assembly) || !Array.isArray(saved.airGaps) ||
+      !Object.hasOwn(formats, saved.sensor) || !saved.settings) return false;
+
+  const lenses = saved.assembly.filter(item => item?.id !== irisItem.id);
+  if (lenses.length < 2 || saved.assembly.length !== lenses.length + 1 ||
+      saved.airGaps.length !== lenses.length - 1 ||
+      !lenses.every(lens => Number.isSafeInteger(lens?.id) && Object.hasOwn(glassIndices, lens.glass) &&
+        [lens.front, lens.back, lens.thickness].every(Number.isFinite)) ||
+      !saved.airGaps.every(gap => Number.isFinite(gap?.width)) ||
+      !Object.keys(settings).every(key => Number.isFinite(saved.settings[key]))) return false;
+
+  assembly.splice(0, assembly.length, ...saved.assembly.map(item => item.id === irisItem.id ? irisItem : item));
+  airGaps.splice(0, airGaps.length, ...saved.airGaps);
+  Object.assign(settings, saved.settings);
+  nextElementId = Math.max(...lenses.map(lens => lens.id)) + 1;
+  sensor.value = saved.sensor;
+  return true;
+}
+
+function updateDesign() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({ assembly, airGaps, settings, sensor: sensor.value }));
+    saveStatus.hidden = true;
+  } catch {
+    saveStatus.hidden = false;
+  }
+  draw();
+}
+
+const restored = restoreDesign();
 
 function panel(name) {
   const box = document.createElement("fieldset");
@@ -103,7 +143,7 @@ function slider(box, state, key, name, min, max, step, unit = "mm", isRadius = f
     const position = range.valueAsNumber;
     state[key] = isRadius ? maxCurvature * (position / max) ** 3 : position;
     sync();
-    draw();
+    updateDesign();
   });
   field.addEventListener("input", () => {
     const raw = field.value.trim().replace(",", ".");
@@ -114,7 +154,7 @@ function slider(box, state, key, name, min, max, step, unit = "mm", isRadius = f
     if (!Number.isFinite(next) || !inRange) return;
     state[key] = next;
     sync(false);
-    draw();
+    updateDesign();
   });
   field.addEventListener("blur", () => sync());
   field.addEventListener("keydown", event => {
@@ -146,7 +186,7 @@ function renderAssembly(focusId) {
       button.addEventListener("click", () => {
         [assembly[index], assembly[target]] = [assembly[target], assembly[index]];
         renderAssembly(element.id);
-        draw();
+        updateDesign();
       });
       order.append(button);
       if (element.id === focusId && !button.disabled) queueMicrotask(() => button.focus());
@@ -168,7 +208,7 @@ function renderAssembly(focusId) {
     glassSelect.value = element.glass;
     glassSelect.addEventListener("change", () => {
       element.glass = glassSelect.value;
-      draw();
+      updateDesign();
     });
     glassLabel.append(glassSelect);
     box.append(glassLabel);
@@ -185,7 +225,7 @@ document.querySelector("#add-element").addEventListener("click", () => {
   assembly.push(element);
   airGaps.push({ width: 3 });
   renderAssembly(element.id);
-  draw();
+  updateDesign();
 });
 
 const rays = panel("Ray bundles");
@@ -203,10 +243,10 @@ function focusSensor() {
 }
 refocus.addEventListener("click", () => {
   focusSensor();
-  draw();
+  updateDesign();
 });
+if (!restored) focusSensor();
 renderAssembly();
-focusSensor();
 
 function surfaces() {
   let x = 0;
@@ -403,6 +443,6 @@ function draw() {
   path([[end, -sensorHeight / 2], [end, sensorHeight / 2]], "#d3bbff");
 }
 
-sensor.addEventListener("change", draw);
+sensor.addEventListener("change", updateDesign);
 new ResizeObserver(draw).observe(canvas);
 draw();
