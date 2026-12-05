@@ -228,7 +228,7 @@ function renderAssembly(focusId) {
     box.append(diameterNote);
     diameterNotes.set(element.id, diameterNote);
     const gap = airGaps[lensIndex++];
-    if (gap) slider(box, gap, "width", "Air gap", 0.5, 28, 0.1);
+    if (gap) slider(box, gap, "width", "Air gap", 0, 28, 0.1);
   });
 }
 
@@ -334,7 +334,8 @@ function trace(profile, stop, y, angle, start, end) {
   let point = [start, y + start * Math.tan(angle)];
   let n = 1;
   const path = [point];
-  for (const surface of profile) {
+  for (let index = 0; index < profile.length; index++) {
+    const surface = profile[index];
     const next = hit(point, direction, surface);
     if (!next) return path;
     if (next[0] > end) break;
@@ -350,13 +351,22 @@ function trace(profile, stop, y, angle, start, end) {
     }
     const ny = surface.r ? -next[1] / surface.r : 0;
     const nx = Math.sqrt(Math.max(0, 1 - ny * ny));
-    const tangent = (direction[1] * nx - direction[0] * ny) * n / surface.n;
+    const following = profile[index + 1];
+    let nextIndex = surface.n;
+    // At a shared interface, refract directly from glass into glass.
+    if (surface.n === 1 && following && following.n !== 1 && surface.x === following.x &&
+        (surface.r === following.r || Math.abs(next[1]) <= 1e-8) &&
+        Math.abs(next[1]) <= following.height + 1e-8) {
+      nextIndex = following.n;
+      index++;
+    }
+    const tangent = (direction[1] * nx - direction[0] * ny) * n / nextIndex;
     if (Math.abs(tangent) >= 1) return path;
     const normal = Math.sqrt(1 - tangent * tangent);
     direction = [normal * nx - tangent * ny, normal * ny + tangent * nx];
     if (direction[0] <= 0) return path;
     point = next;
-    n = surface.n;
+    n = nextIndex;
   }
   path.push([end, point[1] + (end - point[0]) * direction[1] / direction[0]]);
   return path;
@@ -378,7 +388,7 @@ function draw() {
     const next = profile[index + 1];
     if (!next) return false;
     const edge = Math.min(surface.height, next.height);
-    return surface.x + sag(surface.r, edge) >= next.x + sag(next.r, edge);
+    return surface.x + sag(surface.r, edge) > next.x + sag(next.r, edge) + 1e-8;
   });
   const focusDistance = focus - last;
   refocus.disabled = overlaps || focalLength <= 0 || !Number.isFinite(focusDistance) ||
@@ -389,7 +399,7 @@ function draw() {
   tstop.textContent = !overlaps && irisX !== null && focalLength > 0 && Number.isFinite(focalLength)
     ? "T" + format.format(focalLength / (pupilDiameter * Math.sqrt(transmission)))
     : "—";
-  status.textContent = overlaps ? "Lens surfaces touch or overlap."
+  status.textContent = overlaps ? "Lens surfaces overlap."
     : irisX === null ? "The air gap is too narrow for the iris."
     : focalLength <= 0 || focus <= last ? "No real focus behind the lens." : "";
   status.hidden = !status.textContent;
