@@ -54,3 +54,4 @@ input[type=range] { width: 100%; margin: 0; grid-column: 1 / -1; accent-color: v
 .assembly-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
 #controls { margin-top: 10px; }
 #save-status { color: var(--field); font-size: .85rem; }
+.diameter-note { margin: 4px 0 0; color: var(--muted); font-size: .75rem; }

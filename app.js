@@ -15,13 +15,16 @@ const glassIndices = {
   "N-LAK22": 1.65113,
   "N-LASF9": 1.85025,
 };
-const semiDiameter = 12;
+const defaultDiameter = 24;
+const minDiameter = 1;
+const maxDiameter = 120;
+const diameterNotes = new Map();
 const transmission = 0.9;
 const irisItem = { id: "iris" };
 const assembly = [
   irisItem,
-  { id: 1, glass: "Generic glass", front: 20, back: -20, thickness: 8 },
-  { id: 2, glass: "Generic glass", front: -12, back: -25, thickness: 5 },
+  { id: 1, glass: "Generic glass", front: 20, back: -20, thickness: 8, diameter: defaultDiameter },
+  { id: 2, glass: "Generic glass", front: -12, back: -25, thickness: 5, diameter: defaultDiameter },
 ];
 const airGaps = [{ width: 3 }];
 let nextElementId = 3;
@@ -77,10 +80,13 @@ function restoreDesign() {
   if (lenses.length < 2 || saved.assembly.length !== lenses.length + 1 ||
       saved.airGaps.length !== lenses.length - 1 ||
       !lenses.every(lens => Number.isSafeInteger(lens?.id) && Object.hasOwn(glassIndices, lens.glass) &&
-        [lens.front, lens.back, lens.thickness].every(Number.isFinite)) ||
+        [lens.front, lens.back, lens.thickness].every(Number.isFinite) &&
+        (lens.diameter === undefined ||
+          (Number.isFinite(lens.diameter) && lens.diameter >= minDiameter && lens.diameter <= maxDiameter))) ||
       !saved.airGaps.every(gap => Number.isFinite(gap?.width)) ||
       !Object.keys(settings).every(key => Number.isFinite(saved.settings[key]))) return false;
 
+  for (const lens of lenses) lens.diameter ??= defaultDiameter;
   assembly.splice(0, assembly.length, ...saved.assembly.map(item => item.id === irisItem.id ? irisItem : item));
   airGaps.splice(0, airGaps.length, ...saved.airGaps);
   Object.assign(settings, saved.settings);
@@ -166,6 +172,7 @@ function slider(box, state, key, name, min, max, step, unit = "mm", isRadius = f
 }
 
 function renderAssembly(focusId) {
+  diameterNotes.clear();
   controls.querySelectorAll(".assembly-item").forEach(box => box.remove());
   let lensIndex = 0;
   assembly.forEach((element, index) => {
@@ -215,13 +222,18 @@ function renderAssembly(focusId) {
     slider(box, element, "front", "Front radius", -100, 100, 0.01, "mm", true);
     slider(box, element, "back", "Rear radius", -100, 100, 0.01, "mm", true);
     slider(box, element, "thickness", "Thickness", 1, 18, 0.1);
+    slider(box, element, "diameter", "Diameter", minDiameter, maxDiameter, 0.1);
+    const diameterNote = document.createElement("p");
+    diameterNote.className = "diameter-note";
+    box.append(diameterNote);
+    diameterNotes.set(element.id, diameterNote);
     const gap = airGaps[lensIndex++];
     if (gap) slider(box, gap, "width", "Air gap", 0.5, 28, 0.1);
   });
 }
 
 document.querySelector("#add-element").addEventListener("click", () => {
-  const element = { id: nextElementId++, glass: "Generic glass", front: 10, back: -10, thickness: 5 };
+  const element = { id: nextElementId++, glass: "Generic glass", front: 10, back: -10, thickness: 5, diameter: defaultDiameter };
   assembly.push(element);
   airGaps.push({ width: 3 });
   renderAssembly(element.id);
@@ -253,8 +265,9 @@ function surfaces() {
   return assembly.filter(element => element !== irisItem).flatMap((element, index) => {
     const frontRadius = radius(element.front);
     const rearRadius = radius(element.back);
-    const height = Math.min(semiDiameter, Math.abs(frontRadius) || Infinity, Math.abs(rearRadius) || Infinity);
-    const front = { x, r: frontRadius, n: glassIndices[element.glass], height };
+    const requestedHeight = element.diameter / 2;
+    const height = Math.min(requestedHeight, Math.abs(frontRadius) || Infinity, Math.abs(rearRadius) || Infinity);
+    const front = { x, r: frontRadius, n: glassIndices[element.glass], height, requestedHeight, elementId: element.id };
     x += element.thickness;
     const back = { x, r: rearRadius, n: 1, height };
     x += airGaps[index]?.width ?? 0;
@@ -390,7 +403,11 @@ function draw() {
   canvas.height = Math.round(height * pixelRatio);
   ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
 
-  const scale = Math.min((width - 36) / (end - start + 5), (height - 26) / (sensorHeight + 12));
+  const lensHeight = Math.max(...profile.map(surface => surface.height));
+  const opening = settings.aperture / 2;
+  const irisHeight = Math.max(opening, profile[stopIndex - 1]?.height ?? 0, profile[stopIndex]?.height ?? 0) + 2;
+  const diagramHeight = 2 * Math.max(sensorHeight / 2, lensHeight, irisX === null ? 0 : irisHeight) + 12;
+  const scale = Math.min((width - 36) / (end - start + 5), (height - 26) / diagramHeight);
   const origin = (width - (end + start) * scale) / 2;
   const px = x => origin + x * scale;
   const py = y => height / 2 - y * scale;
@@ -416,6 +433,9 @@ function draw() {
   for (let i = 0; i < profile.length; i += 2) {
     const left = profile[i];
     const right = profile[i + 1];
+    const note = diameterNotes.get(left.elementId);
+    note.hidden = left.height === left.requestedHeight;
+    note.textContent = note.hidden ? "" : "Effective diameter: " + inputFormat.format(2 * left.height) + " mm (limited by radius)";
     const edge = surface => Array.from({ length: 41 }, (_, j) => {
       const y = surface.height * (j / 20 - 1);
       return [surface.x + sag(surface.r, y), y];
@@ -434,10 +454,9 @@ function draw() {
     }
   }
   ctx.lineWidth = 3;
-  const opening = settings.aperture / 2;
   if (irisX !== null) {
     for (const side of [-1, 1]) {
-      path([[irisX, side * opening], [irisX, side * (semiDiameter + 2)]], "#adcfac");
+      path([[irisX, side * opening], [irisX, side * irisHeight]], "#adcfac");
     }
   }
   path([[end, -sensorHeight / 2], [end, sensorHeight / 2]], "#d3bbff");
