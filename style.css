@@ -31,6 +31,26 @@ canvas { display: block; width: 100%; height: clamp(245px, 42vw, 440px); }
 #controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; margin-top: 18px; }
 fieldset { min-width: 0; margin: 0; padding: 10px 16px 16px; }
 legend { padding: 0 6px; font-size: .88rem; font-weight: 650; }
-fieldset label { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; margin-top: 8px; font-size: .82rem; }
-output { color: var(--muted); font-variant-numeric: tabular-nums; }
+.parameter { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; margin-top: 8px; font-size: .82rem; }
+.parameter label { align-self: center; }
+.entry { display: flex; gap: 5px; align-items: center; color: var(--muted); }
+.entry input, button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #10151b;
+  color: inherit;
+  font: inherit;
+  padding: 4px 7px;
+}
+.entry input { width: 7ch; text-align: right; color: #ebf1f5; }
+button { cursor: pointer; font-size: .82rem; }
+button:disabled { opacity: .4; cursor: default; }
+.order { display: flex; gap: 6px; justify-content: flex-end; }
+#controls > fieldset > button { margin-top: 10px; }
+.legend span:nth-child(4)::before { background: #adcfac; }
 input[type=range] { width: 100%; margin: 0; grid-column: 1 / -1; accent-color: var(--axis); }
+@media (min-width: 800px) {
+  #controls { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  #controls > fieldset { grid-column: span 2; }
+  #controls > .element { grid-column: span 3; }
+}

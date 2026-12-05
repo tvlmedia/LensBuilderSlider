@@ -4,8 +4,8 @@ const glass = 1.52;
 const semiDiameter = 12;
 const transmission = 0.9;
 const elements = [
-  { front: 20, back: -20, thickness: 8, gap: 3 },
-  { front: -12, back: -25, thickness: 5 },
+  { id: 1, front: 20, back: -20, thickness: 8 },
+  { id: 2, front: -12, back: -25, thickness: 5 },
 ];
 const formats = {
   "Full frame": [36, 24],
@@ -21,7 +21,8 @@ const formats = {
   "ARRI ALEXA 265": [54.12, 25.58],
   "Sony VENICE 65": [53.75, 35.83],
 };
-const settings = { aperture: 16, angle: 12 };
+const settings = { aperture: 16, angle: 12, gap: 3, sensorDistance: 25 };
+const irisX = -3;
 const sensor = document.querySelector("#sensor");
 const canvas = document.querySelector("#diagram");
 const ctx = canvas.getContext("2d");
@@ -35,7 +36,7 @@ const mm = value => format.format(value) + " mm";
 const sensorSize = (width, height) =>
   sensorFormat.format(width) + " × " + sensorFormat.format(height) + " mm";
 const radius = power => power === 0 ? 0 : 1000 / power;
-const radiusLabel = power => power === 0 ? "vlak" : mm(radius(power));
+const inputFormat = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 3, useGrouping: false });
 
 for (const [name, [width, height]] of Object.entries(formats)) {
   sensor.add(new Option(name + " · " + sensorSize(width, height), name));
@@ -50,41 +51,113 @@ function panel(name) {
   return box;
 }
 
-function slider(box, state, key, name, min, max, step, display = mm) {
+function slider(box, state, key, name, min, max, step, unit = "mm", isRadius = false) {
+  const row = document.createElement("div");
+  row.className = "parameter";
   const label = document.createElement("label");
-  const title = document.createElement("span");
-  title.textContent = name;
-  const value = document.createElement("output");
-  const input = document.createElement("input");
-  input.type = "range";
-  Object.assign(input, { min, max, step, value: state[key] });
-  input.setAttribute("aria-label", name);
-  function showValue() {
-    value.textContent = display(state[key]);
-    input.setAttribute("aria-valuetext", value.textContent);
+  const field = document.createElement("input");
+  const id = box.firstElementChild.textContent + "-" + key;
+  field.id = id.replaceAll(" ", "-");
+  label.htmlFor = field.id;
+  label.textContent = name;
+  field.type = "text";
+  field.inputMode = "decimal";
+  field.title = isRadius ? "Radius in mm. Gebruik 0 voor vlak." : name + " in " + unit;
+  const entry = document.createElement("div");
+  entry.className = "entry";
+  const units = document.createElement("span");
+  units.textContent = unit;
+  entry.append(field, units);
+
+  const range = document.createElement("input");
+  range.type = "range";
+  Object.assign(range, { min, max, step });
+  range.setAttribute("aria-label", name);
+  const displayValue = () => isRadius ? radius(state[key]) : state[key];
+  function sync(updateField = true) {
+    range.value = state[key];
+    range.setAttribute("aria-valuetext", inputFormat.format(displayValue()) + " " + unit);
+    if (updateField) field.value = inputFormat.format(displayValue());
   }
-  showValue();
-  input.addEventListener("input", () => {
-    state[key] = input.valueAsNumber;
-    showValue();
+  sync();
+  range.addEventListener("input", () => {
+    state[key] = range.valueAsNumber;
+    sync();
     draw();
   });
-  label.append(title, value, input);
-  box.append(label);
+  field.addEventListener("input", () => {
+    const raw = field.value.trim().replace(",", ".");
+    if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw)) return;
+    const value = Number(raw);
+    const next = isRadius && value !== 0 ? 1000 / value : value;
+    if (!Number.isFinite(next) || next < min || next > max) return;
+    state[key] = next;
+    sync(false);
+    draw();
+  });
+  field.addEventListener("blur", () => sync());
+  field.addEventListener("keydown", event => {
+    if (event.key === "Enter") field.blur();
+  });
+  row.append(label, entry, range);
+  box.append(row);
+  return sync;
 }
 
-elements.forEach((element, index) => {
-  const box = panel("Element " + (index + 1));
-  slider(box, element, "front", "Radius vóór", -35, 35, 1, radiusLabel);
-  slider(box, element, "back", "Radius achter", -35, 35, 1, radiusLabel);
-  slider(box, element, "thickness", "Dikte", 1, 18, 0.1);
-  if (index < elements.length - 1) {
-    slider(box, element, "gap", "Luchtspleet", 0.5, 28, 0.1);
-  }
-});
+function renderElements(focusId) {
+  controls.querySelectorAll(".element").forEach(box => box.remove());
+  elements.forEach((element, index) => {
+    const box = panel("Element " + element.id);
+    box.className = "element";
+    controls.insertBefore(box, iris);
+    const order = document.createElement("div");
+    order.className = "order";
+    for (const [offset, text, direction] of [[-1, "←", "links"], [1, "→", "rechts"]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.setAttribute("aria-label", "Element " + element.id + " naar " + direction);
+      const target = index + offset;
+      button.disabled = target < 0 || target >= elements.length;
+      button.addEventListener("click", () => {
+        [elements[index], elements[target]] = [elements[target], elements[index]];
+        renderElements(element.id);
+        draw();
+      });
+      order.append(button);
+      if (element.id === focusId && !button.disabled) queueMicrotask(() => button.focus());
+    }
+    box.append(order);
+    slider(box, element, "front", "Radius vóór", -35, 35, 0.01, "mm", true);
+    slider(box, element, "back", "Radius achter", -35, 35, 0.01, "mm", true);
+    slider(box, element, "thickness", "Dikte", 1, 18, 0.1);
+    if (index < elements.length - 1) {
+      slider(box, settings, "gap", "Luchtspleet", 0.5, 28, 0.1);
+    }
+  });
+}
+
+const iris = panel("Iris");
+slider(iris, settings, "aperture", "Opening (diameter)", 2, 24, 0.1);
 const rays = panel("Lichtbundels");
-slider(rays, settings, "aperture", "Diafragma", 2, 24, 0.1);
-slider(rays, settings, "angle", "Invalshoek", 1, 25, 1, value => value + "°");
+slider(rays, settings, "angle", "Invalshoek", 1, 25, 1, "°");
+const sensorPanel = panel("Sensorpositie");
+const syncDistance = slider(sensorPanel, settings, "sensorDistance", "Afstand achter laatste lensvlak", 3, 250, 0.1);
+const refocus = document.createElement("button");
+refocus.type = "button";
+refocus.textContent = "Zet op scherpstelpunt";
+sensorPanel.append(refocus);
+function focusSensor() {
+  const profile = surfaces();
+  settings.sensorDistance = Math.min(250, Math.max(3, paraxial(profile).focus - profile.at(-1).x));
+  syncDistance();
+}
+refocus.addEventListener("click", () => {
+  focusSensor();
+  draw();
+});
+renderElements();
+focusSensor();
 
 function surfaces() {
   let x = 0;
@@ -92,7 +165,7 @@ function surfaces() {
     const front = { x, r: radius(element.front), n: glass };
     x += element.thickness;
     const back = { x, r: radius(element.back), n: 1 };
-    x += element.gap ?? 0;
+    x += settings.gap;
     return [front, back];
   });
 }
@@ -139,9 +212,9 @@ function hit(point, direction, surface) {
 
 function trace(profile, y, angle, start, end) {
   let direction = [Math.cos(angle), Math.sin(angle)];
-  let point = [start, y + start * Math.tan(angle)];
+  let point = [irisX, y];
   let n = 1;
-  const path = [point];
+  const path = [[start, y + (start - irisX) * Math.tan(angle)], point];
   for (const surface of profile) {
     const next = hit(point, direction, surface);
     if (!next || Math.abs(next[1]) > semiDiameter) return path;
@@ -168,17 +241,17 @@ function draw() {
     const next = profile[index + 1];
     return next && surface.x + sag(surface.r, semiDiameter) >= next.x + sag(next.r, semiDiameter);
   });
-  const imagePlane = !overlaps && focalLength > 0 && focus > last + Math.max(0, sag(profile.at(-1).r, semiDiameter));
-  const capped = imagePlane && focus > last + 250;
-  const end = imagePlane && !capped ? focus : last + (capped ? 250 : 25);
+  const focusDistance = focus - last;
+  refocus.disabled = overlaps || focalLength <= 0 || !Number.isFinite(focusDistance) ||
+    focusDistance < 3 || focusDistance > 250;
+  const end = last + settings.sensorDistance;
   const start = -Math.max(14, (end + 14) * 0.16);
   focal.textContent = !overlaps && Number.isFinite(focalLength) ? mm(focalLength) : "—";
   tstop.textContent = !overlaps && focalLength > 0 && Number.isFinite(focalLength)
     ? "T" + format.format(focalLength / (settings.aperture * Math.sqrt(transmission)))
     : "—";
   status.textContent = overlaps ? "De lensoppervlakken raken of kruisen elkaar."
-    : capped ? "Het scherpstelpunt ligt buiten de tekening."
-    : !imagePlane ? "Geen reëel scherpstelpunt achter de lens." : "";
+    : focalLength <= 0 || focus <= last ? "Geen reëel scherpstelpunt achter de lens." : "";
   status.hidden = !status.textContent;
   const [sensorWidth, sensorHeight] = formats[sensor.value];
   canvas.setAttribute("aria-label", "Lensdoorsnede met bundels op de as en onder " +
@@ -231,10 +304,12 @@ function draw() {
       }
     }
   }
-  if (imagePlane && !capped) {
-    ctx.lineWidth = 3;
-    path([[end, -sensorHeight / 2], [end, sensorHeight / 2]], "#d3bbff");
+  ctx.lineWidth = 3;
+  const opening = settings.aperture / 2;
+  for (const side of [-1, 1]) {
+    path([[irisX, side * opening], [irisX, side * (semiDiameter + 2)]], "#adcfac");
   }
+  path([[end, -sensorHeight / 2], [end, sensorHeight / 2]], "#d3bbff");
 }
 
 sensor.addEventListener("change", draw);
