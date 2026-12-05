@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="nl">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,17 +12,17 @@
     <header>
       <h1>Lens Builder</h1>
       <div class="summary">
-        <div><span>Brandpuntsafstand</span><strong id="focal"></strong></div>
-        <div><span>T-stop · schatting</span><strong id="tstop"></strong></div>
+        <div><span>Focal length</span><strong id="focal"></strong></div>
+        <div><span>T-stop · estimate</span><strong id="tstop"></strong></div>
         <label>Sensor<select id="sensor"></select></label>
       </div>
     </header>
     <section class="diagram" aria-label="Raytracing">
-      <div class="legend"><span>Op de as</span><span>Onder een hoek</span><span>Sensor</span><span>Iris</span></div>
+      <div class="legend"><span>On-axis</span><span>Off-axis</span><span>Sensor</span><span>Iris</span></div>
       <canvas id="diagram" role="img"></canvas>
       <p id="status" role="status" hidden></p>
     </section>
-    <section id="controls" aria-label="Lensinstellingen"></section>
+    <section id="controls" aria-label="Lens settings"></section>
   </main>
 </body>
 </html>

@@ -17,12 +17,12 @@ const formats = {
   "Sony VENICE (FF)": [36, 24],
   "Fuji GFX (MF)": [43.8, 32.9],
   "IMAX 15/70 (70mm)": [70.41, 56.62],
-  "65mm Analoog (5-perf)": [52.15, 23.07],
+  "65mm Film (5-perf)": [52.15, 23.07],
   "ARRI ALEXA 265": [54.12, 25.58],
   "Sony VENICE 65": [53.75, 35.83],
 };
-const settings = { aperture: 16, angle: 12, gap: 3, sensorDistance: 25 };
-const irisX = -3;
+const settings = { aperture: 16, angle: 12, gap: 3, sensorDistance: 25, irisPosition: 50 };
+const frontIrisX = -3;
 const sensor = document.querySelector("#sensor");
 const canvas = document.querySelector("#diagram");
 const ctx = canvas.getContext("2d");
@@ -30,13 +30,13 @@ const focal = document.querySelector("#focal");
 const tstop = document.querySelector("#tstop");
 const status = document.querySelector("#status");
 const controls = document.querySelector("#controls");
-const format = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 1 });
-const sensorFormat = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 2 });
+const format = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+const sensorFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const mm = value => format.format(value) + " mm";
 const sensorSize = (width, height) =>
   sensorFormat.format(width) + " × " + sensorFormat.format(height) + " mm";
 const radius = power => power === 0 ? 0 : 1000 / power;
-const inputFormat = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 3, useGrouping: false });
+const inputFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3, useGrouping: false });
 
 for (const [name, [width, height]] of Object.entries(formats)) {
   sensor.add(new Option(name + " · " + sensorSize(width, height), name));
@@ -62,7 +62,7 @@ function slider(box, state, key, name, min, max, step, unit = "mm", isRadius = f
   label.textContent = name;
   field.type = "text";
   field.inputMode = "decimal";
-  field.title = isRadius ? "Radius in mm. Gebruik 0 voor vlak." : name + " in " + unit;
+  field.title = isRadius ? "Radius in mm. Enter 0 for a flat surface." : name + " in " + unit;
   const entry = document.createElement("div");
   entry.className = "entry";
   const units = document.createElement("span");
@@ -112,11 +112,11 @@ function renderElements(focusId) {
     controls.insertBefore(box, iris);
     const order = document.createElement("div");
     order.className = "order";
-    for (const [offset, text, direction] of [[-1, "←", "links"], [1, "→", "rechts"]]) {
+    for (const [offset, text, direction] of [[-1, "←", "left"], [1, "→", "right"]]) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = text;
-      button.setAttribute("aria-label", "Element " + element.id + " naar " + direction);
+      button.setAttribute("aria-label", "Move element " + element.id + " " + direction);
       const target = index + offset;
       button.disabled = target < 0 || target >= elements.length;
       button.addEventListener("click", () => {
@@ -128,24 +128,32 @@ function renderElements(focusId) {
       if (element.id === focusId && !button.disabled) queueMicrotask(() => button.focus());
     }
     box.append(order);
-    slider(box, element, "front", "Radius vóór", -35, 35, 0.01, "mm", true);
-    slider(box, element, "back", "Radius achter", -35, 35, 0.01, "mm", true);
-    slider(box, element, "thickness", "Dikte", 1, 18, 0.1);
+    slider(box, element, "front", "Front radius", -35, 35, 0.01, "mm", true);
+    slider(box, element, "back", "Rear radius", -35, 35, 0.01, "mm", true);
+    slider(box, element, "thickness", "Thickness", 1, 18, 0.1);
     if (index < elements.length - 1) {
-      slider(box, settings, "gap", "Luchtspleet", 0.5, 28, 0.1);
+      slider(box, settings, "gap", "Air gap", 0.5, 28, 0.1);
     }
   });
 }
 
 const iris = panel("Iris");
-slider(iris, settings, "aperture", "Opening (diameter)", 2, 24, 0.1);
-const rays = panel("Lichtbundels");
-slider(rays, settings, "angle", "Invalshoek", 1, 25, 1, "°");
-const sensorPanel = panel("Sensorpositie");
-const syncDistance = slider(sensorPanel, settings, "sensorDistance", "Afstand achter laatste lensvlak", 3, 250, 0.1);
+slider(iris, settings, "aperture", "Opening diameter", 2, 24, 0.1);
+const irisLocation = document.createElement("select");
+irisLocation.setAttribute("aria-label", "Iris location");
+irisLocation.add(new Option("In front of the lens", "front"));
+irisLocation.add(new Option("Between elements", "between"));
+iris.append(irisLocation);
+slider(iris, settings, "irisPosition", "Position in air gap", 0, 100, 1, "%");
+const irisPositionRow = iris.lastElementChild;
+irisLocation.addEventListener("change", draw);
+const rays = panel("Ray bundles");
+slider(rays, settings, "angle", "Field angle", 1, 25, 1, "°");
+const sensorPanel = panel("Sensor position");
+const syncDistance = slider(sensorPanel, settings, "sensorDistance", "Distance from last surface", 3, 250, 0.1);
 const refocus = document.createElement("button");
 refocus.type = "button";
-refocus.textContent = "Zet op scherpstelpunt";
+refocus.textContent = "Set to focus";
 sensorPanel.append(refocus);
 function focusSensor() {
   const profile = surfaces();
@@ -174,10 +182,7 @@ function sag(r, y) {
   return r === 0 ? 0 : y * y / (r * (1 + Math.sqrt(1 - (y / r) ** 2)));
 }
 
-function paraxial(profile) {
-  // Propagate a parallel unit-height ray using reduced angles.
-  let height = 1;
-  let slope = 0;
+function propagate(profile, height = 1, slope = 0) {
   let x = 0;
   let n = 1;
   for (const surface of profile) {
@@ -186,7 +191,22 @@ function paraxial(profile) {
     x = surface.x;
     n = surface.n;
   }
+  return { height, slope, x };
+}
+
+function paraxial(profile) {
+  const { height, slope, x } = propagate(profile);
   return { focalLength: -1 / slope, focus: x - height / slope };
+}
+
+function irisPlane(profile) {
+  if (irisLocation.value === "front") return frontIrisX;
+  const rear = profile[1];
+  const front = profile[2];
+  const left = rear.x + Math.max(0, sag(rear.r, semiDiameter));
+  const right = front.x + Math.min(0, sag(front.r, semiDiameter));
+  if (right - left <= 0.02) return null;
+  return left + 0.01 + (right - left - 0.02) * settings.irisPosition / 100;
 }
 
 function hit(point, direction, surface) {
@@ -210,15 +230,24 @@ function hit(point, direction, surface) {
   return null;
 }
 
-function trace(profile, y, angle, start, end) {
+function trace(profile, stop, y, angle, start, end) {
   let direction = [Math.cos(angle), Math.sin(angle)];
-  let point = [irisX, y];
+  let point = [start, y + start * Math.tan(angle)];
   let n = 1;
-  const path = [[start, y + (start - irisX) * Math.tan(angle)], point];
+  const path = [point];
   for (const surface of profile) {
     const next = hit(point, direction, surface);
-    if (!next || Math.abs(next[1]) > semiDiameter) return path;
+    if (!next) return path;
     path.push(next);
+    if (surface === stop) {
+      if (Math.abs(next[1]) > settings.aperture / 2 + 1e-8) return path;
+      point = next;
+      continue;
+    }
+    if (Math.abs(next[1]) > semiDiameter) {
+      path.pop();
+      return path;
+    }
     const ny = surface.r ? -next[1] / surface.r : 0;
     const nx = Math.sqrt(1 - ny * ny);
     const tangent = (direction[1] * nx - direction[0] * ny) * n / surface.n;
@@ -235,6 +264,14 @@ function trace(profile, y, angle, start, end) {
 
 function draw() {
   const profile = surfaces();
+  irisPositionRow.hidden = irisLocation.value !== "between";
+  const irisX = irisPlane(profile);
+  const stop = { x: irisX, r: 0, n: 1 };
+  const rayProfile = [...profile];
+  rayProfile.splice(irisLocation.value === "between" ? 2 : 0, 0, stop);
+  const beforeStop = rayProfile.slice(0, rayProfile.indexOf(stop) + 1);
+  const pupilScale = irisX === null ? NaN : propagate(beforeStop).height;
+  const pupilDiameter = Math.min(2 * semiDiameter, settings.aperture / Math.abs(pupilScale));
   const last = profile.at(-1).x;
   const { focalLength, focus } = paraxial(profile);
   const overlaps = profile.some((surface, index) => {
@@ -247,15 +284,16 @@ function draw() {
   const end = last + settings.sensorDistance;
   const start = -Math.max(14, (end + 14) * 0.16);
   focal.textContent = !overlaps && Number.isFinite(focalLength) ? mm(focalLength) : "—";
-  tstop.textContent = !overlaps && focalLength > 0 && Number.isFinite(focalLength)
-    ? "T" + format.format(focalLength / (settings.aperture * Math.sqrt(transmission)))
+  tstop.textContent = !overlaps && irisX !== null && focalLength > 0 && Number.isFinite(focalLength)
+    ? "T" + format.format(focalLength / (pupilDiameter * Math.sqrt(transmission)))
     : "—";
-  status.textContent = overlaps ? "De lensoppervlakken raken of kruisen elkaar."
-    : focalLength <= 0 || focus <= last ? "Geen reëel scherpstelpunt achter de lens." : "";
+  status.textContent = overlaps ? "Lens surfaces touch or overlap."
+    : irisX === null ? "The air gap is too narrow for the iris."
+    : focalLength <= 0 || focus <= last ? "No real focus behind the lens." : "";
   status.hidden = !status.textContent;
   const [sensorWidth, sensorHeight] = formats[sensor.value];
-  canvas.setAttribute("aria-label", "Lensdoorsnede met bundels op de as en onder " +
-    settings.angle + " graden. Sensor " + sensorSize(sensorWidth, sensorHeight) + ".");
+  canvas.setAttribute("aria-label", "Lens cross-section with on-axis rays and off-axis rays at " +
+    settings.angle + " degrees. Sensor " + sensorSize(sensorWidth, sensorHeight) + ".");
 
   const { width, height } = canvas.getBoundingClientRect();
   const pixelRatio = window.devicePixelRatio || 1;
@@ -295,19 +333,23 @@ function draw() {
     });
     path([...edge(left), ...edge(right).reverse()], "#7794a7", "#233b4d");
   }
-  if (!overlaps) {
+  if (!overlaps && irisX !== null) {
     const angle = settings.angle * Math.PI / 180;
     for (const [incidence, color] of [[0, "#76ddf1"], [angle, "#ffba79"]]) {
+      const shift = propagate(beforeStop, 0, Math.tan(incidence)).height;
+      const center = Math.abs(pupilScale) > 1e-8 ? -shift / pupilScale : 0;
       for (let i = -2; i <= 2; i++) {
-        const y = i * settings.aperture / 4;
-        path(trace(profile, y, incidence, start, end), color);
+        const y = center + i * pupilDiameter / 4 * 0.99;
+        path(trace(rayProfile, stop, y, incidence, start, end), color);
       }
     }
   }
   ctx.lineWidth = 3;
   const opening = settings.aperture / 2;
-  for (const side of [-1, 1]) {
-    path([[irisX, side * opening], [irisX, side * (semiDiameter + 2)]], "#adcfac");
+  if (irisX !== null) {
+    for (const side of [-1, 1]) {
+      path([[irisX, side * opening], [irisX, side * (semiDiameter + 2)]], "#adcfac");
+    }
   }
   path([[end, -sensorHeight / 2], [end, sensorHeight / 2]], "#d3bbff");
 }

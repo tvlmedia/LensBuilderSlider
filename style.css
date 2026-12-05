@@ -54,3 +54,5 @@ input[type=range] { width: 100%; margin: 0; grid-column: 1 / -1; accent-color: v
   #controls > fieldset { grid-column: span 2; }
   #controls > .element { grid-column: span 3; }
 }
+.parameter[hidden] { display: none; }
+fieldset > select { max-width: 100%; margin-top: 10px; }
