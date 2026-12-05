@@ -12,6 +12,14 @@ const formats = {
   "APS-C": [23.6, 15.7],
   "Micro Four Thirds": [17.3, 13],
   "Super 35": [24.9, 14],
+  "ARRI Alexa Mini (S35)": [28.25, 18.17],
+  "ARRI Alexa Mini LF (LF)": [36.7, 25.54],
+  "Sony VENICE (FF)": [36, 24],
+  "Fuji GFX (MF)": [43.8, 32.9],
+  "IMAX 15/70 (70mm)": [70.41, 56.62],
+  "65mm Analoog (5-perf)": [52.15, 23.07],
+  "ARRI ALEXA 265": [54.12, 25.58],
+  "Sony VENICE 65": [53.75, 35.83],
 };
 const settings = { aperture: 16, angle: 12 };
 const sensor = document.querySelector("#sensor");
@@ -22,12 +30,15 @@ const tstop = document.querySelector("#tstop");
 const status = document.querySelector("#status");
 const controls = document.querySelector("#controls");
 const format = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 1 });
+const sensorFormat = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 2 });
 const mm = value => format.format(value) + " mm";
+const sensorSize = (width, height) =>
+  sensorFormat.format(width) + " × " + sensorFormat.format(height) + " mm";
 const radius = power => power === 0 ? 0 : 1000 / power;
 const radiusLabel = power => power === 0 ? "vlak" : mm(radius(power));
 
 for (const [name, [width, height]] of Object.entries(formats)) {
-  sensor.add(new Option(name + " · " + format.format(width) + " × " + mm(height), name));
+  sensor.add(new Option(name + " · " + sensorSize(width, height), name));
 }
 
 function panel(name) {
@@ -171,7 +182,7 @@ function draw() {
   status.hidden = !status.textContent;
   const [sensorWidth, sensorHeight] = formats[sensor.value];
   canvas.setAttribute("aria-label", "Lensdoorsnede met bundels op de as en onder " +
-    settings.angle + " graden. Sensor " + mm(sensorWidth) + " bij " + mm(sensorHeight) + ".");
+    settings.angle + " graden. Sensor " + sensorSize(sensorWidth, sensorHeight) + ".");
 
   const { width, height } = canvas.getBoundingClientRect();
   const pixelRatio = window.devicePixelRatio || 1;
