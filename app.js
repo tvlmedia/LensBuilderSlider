@@ -333,6 +333,84 @@ function irisPlane(profile, stopIndex) {
   return right > left ? (left + right) / 2 : null;
 }
 
+function buildLensJson() {
+  const profile = surfaces();
+  const stopIndex = 2 * assembly.indexOf(irisItem);
+  const irisX = irisPlane(profile, stopIndex);
+  const imageX = profile.at(-1).x + settings.sensorDistance;
+  if (irisX === null) throw new Error("The air gap is too narrow for the iris.");
+  if (irisX > imageX) throw new Error("Move the iris in front of the sensor before copying.");
+
+  const [width, height] = formats[sensor.value];
+  const lensRows = profile.map((surface, index) => {
+    const isFront = index % 2 === 0;
+    const element = isFront && assembly.find(item => item.id === surface.elementId);
+    return {
+      x: surface.x, R: surface.r, ap: surface.height,
+      glass: element ? element.glass.toUpperCase() : "AIR",
+      nd: element ? surface.n : null,
+      surfaceLabel: "L" + (Math.floor(index / 2) + 1) + (isFront ? " FRONT" : " REAR"),
+    };
+  });
+  const special = (type, x, ap) => ({ type, x, R: 0, ap, glass: "AIR", nd: null, surfaceLabel: type });
+  lensRows.splice(stopIndex, 0, special("STOP", irisX, settings.aperture / 2));
+  lensRows.unshift(special("OBJ", lensRows[0].x, Math.max(60, ...profile.map(surface => surface.height))));
+  lensRows.push(special("IMS", imageX, height / 2));
+
+  const notes = ["Exported from Lens Builder Slider. Dimensions are in mm."];
+  if (lensRows.some(row => row.glass === "GENERIC GLASS")) {
+    notes.push("Generic glass uses n = 1.52. Its high placeholder Abbe number approximates the constant index in Slider.");
+  }
+
+  return {
+    name: "Lens Builder Slider design",
+    notes,
+    surfaces: lensRows.map(({ x, type = null, ...surface }, index) => ({
+      type: type ?? String(index),
+      ...surface,
+      surfaceLabelAuto: true,
+      t: index + 1 < lensRows.length ? lensRows[index + 1].x - x : 0,
+      ap_optical: surface.ap,
+      ap_mech: type === "IMS" ? surface.ap : null,
+      originalGlass: surface.glass,
+      vd: surface.glass === "GENERIC GLASS" ? 1e6 : null,
+      stop: type === "STOP",
+      vx: x,
+    })),
+    sensor: { name: sensor.value, width, height },
+    fieldAngleDeg: settings.angle,
+    import_options: {
+      use_same_ap_for_optics_and_mechanics: true,
+      preserve_optical_apertures: true,
+      preserve_ims_aperture: true,
+    },
+    focus: { mode: "manual", mechanism: "move-ims", shiftMm: 0, autoRefocusOnDistanceChange: false },
+  };
+}
+
+document.querySelector("#copy-json").addEventListener("click", async () => {
+  const message = document.querySelector("#copy-status");
+  let json;
+  try {
+    json = JSON.stringify(buildLensJson(), null, 2);
+  } catch (error) {
+    message.textContent = error.message;
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(json);
+    message.textContent = "JSON copied.";
+  } catch {
+    const dialog = document.querySelector("#copy-dialog");
+    const field = dialog.querySelector("textarea");
+    message.textContent = "";
+    field.value = json;
+    dialog.showModal();
+    field.focus();
+    field.select();
+  }
+});
+
 function hit(point, direction, surface) {
   const [x, y] = point;
   const [dx, dy] = direction;

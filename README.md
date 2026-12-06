@@ -11,3 +11,5 @@ Sensor distance is measured from the vertex of the final lens surface. Use **Set
 Choose each element's glass from the **Glass** menu. The SCHOTT presets use refractive indices at 587.6 nm from the original Lens Builder catalog. The raytrace uses that single wavelength. Both elements start with generic glass at an index of 1.52.
 
 The T-stop estimate uses the paraxial entrance pupil and 90% light transmission. Numeric fields accept both a decimal point and a decimal comma.
+
+Use **Copy JSON** to copy the current design in Lens Builder’s sequential surface format. The export includes the object, lens surfaces, iris, and image plane. If clipboard access is unavailable, the JSON opens for manual copying.

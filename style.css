@@ -51,7 +51,12 @@ button:disabled { opacity: .4; cursor: default; }
 #controls > fieldset > button { margin-top: 10px; }
 .legend span:nth-child(4)::before { background: #adcfac; }
 input[type=range] { width: 100%; margin: 0; grid-column: 1 / -1; accent-color: var(--axis); }
-.assembly-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+.assembly-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 #controls { margin-top: 10px; }
 #save-status { color: var(--field); font-size: .85rem; }
 .diameter-note { margin: 4px 0 0; color: var(--muted); font-size: .75rem; }
+#copy-status { color: var(--muted); font-size: .85rem; }
+#copy-dialog { width: min(660px, calc(100% - 32px)); background: var(--panel); color: inherit; border: 1px solid var(--border); border-radius: 12px; }
+#copy-dialog::backdrop { background: #000a; }
+#copy-dialog h2 { margin: 0 0 10px; font-size: 1rem; }
+#copy-dialog textarea { display: block; width: 100%; margin-bottom: 10px; font: .85rem ui-monospace, monospace; }
