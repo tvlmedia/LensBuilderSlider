@@ -444,7 +444,10 @@ function buildZemaxText() {
       lines.push("  COMM Generic glass (approximate constant index)",
         "  GLAS ___BLANK 0 0 " + surface.nd + " " + surface.vd);
     } else if (surface.glass !== "AIR") {
-      lines.push("  GLAS " + surface.glass + " 0 0 " + surface.nd + " " + surface.vd);
+      // The original Lens Builder lists the optically equivalent N-BK7HT.
+      const catalogName = surface.glass === "N-BK7" ? "N-BK7HT" : surface.glass;
+      if (catalogName !== surface.glass) lines.push("  COMM Original glass: " + surface.glass);
+      lines.push("  GLAS " + catalogName + " 0 0 " + surface.nd + " " + surface.vd);
     }
   }
   return [...lines, ""].join("\r\n");
