@@ -15,3 +15,5 @@ The T-stop estimate uses the paraxial entrance pupil and 90% light transmission.
 Use **Copy JSON** to copy the current design in Lens Builder’s sequential surface format. The export includes the object, lens surfaces, iris, and image plane. If clipboard access is unavailable, the JSON opens for manual copying.
 
 Use **Export Zemax** to download a sequential `.zmx` file for the original Lens Builder, or **Copy Zemax** to paste the same text into its Zemax import dialog. It includes the current stop, image distance, and on-axis and off-axis fields at 587.6 nm. Generic glass is represented as an approximate model glass at n = 1.52. The image surface carries the sensor semi-height. Select the corresponding rectangular sensor preset in the receiving app.
+
+Use **Paste JSON** or **Paste Zemax** to replace the current design with a sequential spherical prescription. Slider uses the smaller clear aperture when the two faces of an element have different apertures. Glasses outside the built-in catalog require explicit refractive index and Abbe values. For ZMX files without a matching sensor preset, choose the sensor manually.

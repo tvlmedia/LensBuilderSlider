@@ -56,7 +56,7 @@ input[type=range] { width: 100%; margin: 0; grid-column: 1 / -1; accent-color: v
 #save-status { color: var(--field); font-size: .85rem; }
 .diameter-note { margin: 4px 0 0; color: var(--muted); font-size: .75rem; }
 #export-status { color: var(--muted); font-size: .85rem; }
-#copy-dialog { width: min(660px, calc(100% - 32px)); background: var(--panel); color: inherit; border: 1px solid var(--border); border-radius: 12px; }
-#copy-dialog::backdrop { background: #000a; }
-#copy-dialog h2 { margin: 0 0 10px; font-size: 1rem; }
-#copy-dialog textarea { display: block; width: 100%; margin-bottom: 10px; font: .85rem ui-monospace, monospace; }
+:is(#copy-dialog, #paste-dialog) { width: min(660px, calc(100% - 32px)); background: var(--panel); color: inherit; border: 1px solid var(--border); border-radius: 12px; }
+:is(#copy-dialog, #paste-dialog)::backdrop { background: #000a; }
+:is(#copy-dialog, #paste-dialog) h2 { margin: 0 0 10px; font-size: 1rem; }
+:is(#copy-dialog, #paste-dialog) textarea { display: block; width: 100%; margin-bottom: 10px; font: .85rem ui-monospace, monospace; }

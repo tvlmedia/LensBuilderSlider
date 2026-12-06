@@ -80,18 +80,22 @@ function restoreDesign() {
   const lenses = saved.assembly.filter(item => item?.id !== irisItem.id);
   if (lenses.length < 1 || saved.assembly.length !== lenses.length + 1 ||
       saved.airGaps.length !== lenses.length - 1 ||
-      !lenses.every(lens => Number.isSafeInteger(lens?.id) && Object.hasOwn(glasses, lens.glass) &&
+      !lenses.every(lens => Number.isSafeInteger(lens?.id) && (Object.hasOwn(glasses, lens.glass) ||
+          (typeof lens.glass === "string" && lens.customGlass?.nd > 1 &&
+            Number.isFinite(lens.customGlass.nd) && lens.customGlass.vd > 0 && Number.isFinite(lens.customGlass.vd))) &&
         [lens.front, lens.back, lens.thickness].every(Number.isFinite) &&
         (lens.diameter === undefined ||
           (Number.isFinite(lens.diameter) && lens.diameter >= minDiameter && lens.diameter <= maxDiameter))) ||
       !saved.airGaps.every(gap => Number.isFinite(gap?.width)) ||
       !Object.keys(settings).every(key => Number.isFinite(saved.settings[key]))) return false;
 
+  const savedIris = saved.assembly.find(item => item.id === irisItem.id);
+  if (Number.isFinite(savedIris.offset)) irisItem.offset = savedIris.offset;
   for (const lens of lenses) lens.diameter ??= defaultDiameter;
   assembly.splice(0, assembly.length, ...saved.assembly.map(item => item.id === irisItem.id ? irisItem : item));
   airGaps.splice(0, airGaps.length, ...saved.airGaps);
   Object.assign(settings, saved.settings);
-  if (Number.isFinite(saved.rearIrisGap) && saved.rearIrisGap >= 0 && saved.rearIrisGap <= 28) {
+  if (Number.isFinite(saved.rearIrisGap) && saved.rearIrisGap >= 0) {
     rearIrisGap.width = saved.rearIrisGap;
   }
   nextElementId = Math.max(...lenses.map(lens => lens.id)) + 1;
@@ -123,6 +127,10 @@ function panel(name) {
 }
 
 function slider(box, state, key, name, min, max, step, unit = "mm", isRadius = false) {
+  if (!isRadius) {
+    min = Math.min(min, state[key]);
+    max = Math.max(max, state[key]);
+  }
   const row = document.createElement("div");
   row.className = "parameter";
   const label = document.createElement("label");
@@ -146,6 +154,10 @@ function slider(box, state, key, name, min, max, step, unit = "mm", isRadius = f
   range.setAttribute("aria-label", name);
   const displayValue = () => isRadius ? radius(state[key]) : state[key];
   function sync(updateField = true) {
+    if (!isRadius) {
+      range.min = min = Math.min(min, state[key]);
+      range.max = max = Math.max(max, state[key]);
+    }
     range.value = isRadius ? max * Math.cbrt(state[key] / maxCurvature) : state[key];
     range.setAttribute("aria-valuetext", inputFormat.format(displayValue()) + " " + unit);
     if (updateField) field.value = inputFormat.format(displayValue());
@@ -197,6 +209,7 @@ function renderAssembly(focusId) {
       const target = index + offset;
       button.disabled = target < 0 || target >= assembly.length;
       button.addEventListener("click", () => {
+        delete irisItem.offset;
         [assembly[index], assembly[target]] = [assembly[target], assembly[index]];
         renderAssembly(element.id);
         updateDesign();
@@ -219,6 +232,7 @@ function renderAssembly(focusId) {
     remove.disabled = airGaps.length === 0;
     remove.title = remove.disabled ? "Keep at least one lens element" : "";
     remove.addEventListener("click", () => {
+      delete irisItem.offset;
       assembly.splice(index, 1);
       airGaps.splice(Math.min(gapIndex, airGaps.length - 1), 1);
       renderAssembly();
@@ -234,9 +248,14 @@ function renderAssembly(focusId) {
     for (const [glassName, { nd }] of Object.entries(glasses)) {
       glassSelect.add(new Option(glassName + " · " + nd, glassName));
     }
+    const customOption = element.customGlass
+      ? new Option(element.glass + " · " + element.customGlass.nd, element.glass) : null;
+    if (customOption) glassSelect.add(customOption);
     glassSelect.value = element.glass;
     glassSelect.addEventListener("change", () => {
       element.glass = glassSelect.value;
+      delete element.customGlass;
+      customOption?.remove();
       updateDesign();
     });
     glassLabel.append(glassSelect);
@@ -259,6 +278,7 @@ function renderAssembly(focusId) {
 
 document.querySelector("#add-element").addEventListener("click", () => {
   const element = { id: nextElementId++, glass: "Generic glass", front: 10, back: -10, thickness: 5, diameter: defaultDiameter };
+  if (assembly.at(-1) === irisItem) delete irisItem.offset;
   assembly.push(element);
   airGaps.push({ width: 3 });
   renderAssembly(element.id);
@@ -266,7 +286,7 @@ document.querySelector("#add-element").addEventListener("click", () => {
 });
 
 const rays = panel("Ray bundles");
-slider(rays, settings, "angle", "Field angle", 1, 25, 1, "°");
+const syncAngle = slider(rays, settings, "angle", "Field angle", 0, 25, 1, "°");
 const sensorPanel = panel("Sensor position");
 const syncDistance = slider(sensorPanel, settings, "sensorDistance", "Distance from last surface", 3, 250, 0.1);
 const refocus = document.createElement("button");
@@ -292,7 +312,7 @@ function surfaces() {
     const rearRadius = radius(element.back);
     const requestedHeight = element.diameter / 2;
     const height = Math.min(requestedHeight, Math.abs(frontRadius) || Infinity, Math.abs(rearRadius) || Infinity);
-    const front = { x, r: frontRadius, n: glasses[element.glass].nd, height, requestedHeight, elementId: element.id };
+    const front = { x, r: frontRadius, n: (element.customGlass ?? glasses[element.glass]).nd, height, requestedHeight, elementId: element.id };
     x += element.thickness;
     const back = { x, r: rearRadius, n: 1, height };
     x += airGaps[index]?.width ?? 0;
@@ -324,12 +344,16 @@ function paraxial(profile) {
 }
 
 function irisPlane(profile, stopIndex) {
-  if (stopIndex === 0) return frontIrisX;
+  if (stopIndex === 0) return irisItem.offset ?? frontIrisX;
   const rear = profile[stopIndex - 1];
   const left = rear.x + Math.max(0, sag(rear.r, rear.height));
   if (stopIndex === profile.length) return left + rearIrisGap.width;
   const front = profile[stopIndex];
   const right = front.x + Math.min(0, sag(front.r, front.height));
+  if (irisItem.offset !== undefined) {
+    const x = rear.x + irisItem.offset;
+    return x >= rear.x && x <= front.x ? x : null;
+  }
   return right > left ? (left + right) / 2 : null;
 }
 
@@ -349,7 +373,7 @@ function buildLensJson() {
       x: surface.x, R: surface.r, ap: surface.height,
       glass: element ? element.glass.toUpperCase() : "AIR",
       nd: element ? surface.n : null,
-      vd: element ? glasses[element.glass].vd : null,
+      vd: element ? (element.customGlass ?? glasses[element.glass]).vd : null,
       surfaceLabel: "L" + (Math.floor(index / 2) + 1) + (isFront ? " FRONT" : " REAR"),
     };
   });
@@ -443,6 +467,9 @@ function buildZemaxText() {
     if (surface.glass === "GENERIC GLASS") {
       lines.push("  COMM Generic glass (approximate constant index)",
         "  GLAS ___BLANK 0 0 " + surface.nd + " " + surface.vd);
+    } else if (surface.glass !== "AIR" && !Object.hasOwn(glasses, surface.glass)) {
+      lines.push("  COMM Original glass: " + surface.glass.replace(/[\r\n]/g, " "),
+        "  GLAS ___BLANK 0 0 " + surface.nd + " " + surface.vd);
     } else if (surface.glass !== "AIR") {
       // The original Lens Builder lists the optically equivalent N-BK7HT.
       const catalogName = surface.glass === "N-BK7" ? "N-BK7HT" : surface.glass;
@@ -472,6 +499,202 @@ document.querySelector("#export-zemax").addEventListener("click", () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   message.textContent = "Zemax file ready.";
 });
+
+function readZemax(text) {
+  const rows = [];
+  let row;
+  let unit = 1;
+  let angle;
+  for (const line of text.split(/\r?\n/)) {
+    const [key, ...args] = line.trim().split(/\s+/);
+    const value = Number(args[0]);
+    switch (key.toUpperCase()) {
+      case "MODE":
+        if (args[0]?.toUpperCase() !== "SEQ") throw new Error("Use a sequential Zemax file.");
+        break;
+      case "UNIT":
+        unit = { MM: 1, CM: 10, IN: 25.4, M: 1000 }[args[0]?.toUpperCase()];
+        if (!unit) throw new Error("Unsupported Zemax length unit.");
+        break;
+      case "YFLN":
+        angle = Math.max(...args.map(value => Math.abs(Number(value))));
+        break;
+      case "FTYP":
+        if (value !== 0) throw new Error("Only angular Zemax fields are supported.");
+        break;
+      case "SURF":
+        row = { R: 0, t: 0, glass: "AIR" };
+        rows.push(row);
+        break;
+      case "TYPE":
+        if (row && args[0]?.toUpperCase() !== "STANDARD") throw new Error("Only STANDARD surfaces are supported.");
+        break;
+      case "CONI":
+        if (row && value !== 0) throw new Error("Aspheric surfaces are unsupported.");
+        break;
+      case "CURV":
+        if (row) row.R = value === 0 ? 0 : 1 / value;
+        break;
+      case "DISZ":
+        if (row) row.t = value;
+        break;
+      case "DIAM":
+        if (row) row.ap = value;
+        break;
+      case "GLAS":
+        if (row) Object.assign(row, { glass: args[0], nd: Number(args[3]), vd: Number(args[4]) });
+        break;
+      case "STOP":
+        if (row) row.stop = true;
+        break;
+    }
+  }
+  if (rows.length < 3) throw new Error("No sequential lens surfaces found.");
+  rows[0].t = 0;
+  return {
+    fieldAngleDeg: angle,
+    surfaces: rows.map((surface, index) => ({
+      ...surface, type: index === 0 ? "OBJ" : index === rows.length - 1 ? "IMS" : String(index),
+      R: surface.R * unit, t: surface.t * unit, ap: surface.ap * unit,
+    })),
+  };
+}
+
+function readLensDesign(design) {
+  const rows = design?.surfaces;
+  if (!Array.isArray(rows) || rows[0]?.type !== "OBJ" || rows.at(-1)?.type !== "IMS") {
+    throw new Error("Expected a surface list from OBJ to IMS.");
+  }
+  const lenses = [];
+  const gaps = [];
+  let front;
+  let stop;
+  let x = 0;
+  let firstX;
+  let lastRear = 0;
+  for (const row of rows.slice(1, -1)) {
+    const { R, t } = row;
+    const ap = row.ap_optical ?? row.ap;
+    const rawGlass = String(row.glass || "AIR").trim().toUpperCase();
+    const isGeneric = rawGlass === "GENERIC GLASS" ||
+      (rawGlass === "___BLANK" && row.nd === glasses["Generic glass"].nd && row.vd === glasses["Generic glass"].vd);
+    const glass = rawGlass === "N-BK7HT" ? "N-BK7" : isGeneric ? "Generic glass" : rawGlass;
+    if (![R, t, ap].every(Number.isFinite) || t < 0 || ap <= 0 ||
+        (R !== 0 && Math.abs(R) < 1) || Number(row.conic ?? 0) !== 0 ||
+        Object.values(row.aspheric ?? {}).some(value => Number(value) !== 0) ||
+        (row.surfaceType && !["STANDARD", "SPHERICAL", "PLANE"].includes(row.surfaceType.toUpperCase()))) {
+      throw new Error("Expected valid spherical surfaces with radii of at least 1 mm or planar surfaces.");
+    }
+    if (front) {
+      const thickness = x - front.x;
+      const diameter = 2 * Math.min(front.ap, ap);
+      if (thickness <= 0 || diameter < minDiameter || diameter > maxDiameter) {
+        throw new Error("Lens thickness or diameter is outside the supported range.");
+      }
+      lenses.push({
+        id: lenses.length + 1, glass: front.glass, customGlass: front.customGlass,
+        front: front.R ? 1000 / front.R : 0, back: R ? 1000 / R : 0, thickness, diameter,
+      });
+      lastRear = x;
+      front = undefined;
+    }
+    if (row.stop || row.type === "STOP") {
+      if (stop || R !== 0 || glass !== "AIR") throw new Error("Use one separate flat iris surface.");
+      stop = { index: lenses.length, x, aperture: 2 * ap };
+    }
+    if (glass !== "AIR") {
+      let customGlass;
+      if (!Object.hasOwn(glasses, glass)) {
+        const nd = row.nd ?? row.glass_nd;
+        const vd = row.vd ?? row.glass_vd;
+        if (!Number.isFinite(nd) || nd <= 1 || !Number.isFinite(vd) || vd <= 0) {
+          throw new Error("Missing refractive index or Abbe number for " + glass + ".");
+        }
+        customGlass = { nd, vd };
+      }
+      if (lenses.length) gaps.push({ width: x - lastRear });
+      firstX ??= x;
+      front = { x, R, ap, glass, customGlass };
+    }
+    x += t;
+  }
+  if (front || !lenses.length || !Number.isFinite(x) || x <= lastRear) throw new Error("Expected complete lens elements and a sensor behind them.");
+
+  const items = [...lenses];
+  items.splice(stop?.index ?? 0, 0, irisItem);
+  let irisOffset;
+  let rearGap = 0.1;
+  if (stop?.index === 0) irisOffset = stop.x - firstX;
+  if (stop && stop.index > 0 && stop.index < lenses.length) {
+    const rearX = lenses.slice(0, stop.index).reduce((sum, lens) => sum + lens.thickness, firstX) +
+      gaps.slice(0, stop.index - 1).reduce((sum, gap) => sum + gap.width, 0);
+    irisOffset = stop.x - rearX;
+  }
+  if (stop?.index === lenses.length) {
+    const last = lenses.at(-1);
+    const r = radius(last.back);
+    const semi = Math.min(last.diameter / 2, Math.abs(r) || Infinity, Math.abs(radius(last.front)) || Infinity);
+    rearGap = stop.x - lastRear - Math.max(0, sag(r, semi));
+    if (rearGap < -1e-8) throw new Error("The iris intersects the last lens.");
+    rearGap = Math.max(0, rearGap);
+  }
+  const image = rows.at(-1);
+  const matches = ([width, height]) => design.sensor
+    ? width === design.sensor.width && height === design.sensor.height
+    : Math.abs(height / 2 - (image.ap_optical ?? image.ap)) < 0.001;
+  const preset = Object.hasOwn(formats, design.sensor?.name) ? design.sensor.name
+    : matches(formats[sensor.value]) ? sensor.value
+    : Object.entries(formats).find(([, size]) => matches(size))?.[0] ?? sensor.value;
+  const fieldAngles = design.zemax?.fields?.map(field => Math.abs(field.angleDeg)).filter(Number.isFinite) ?? [];
+  const angle = Number.isFinite(design.fieldAngleDeg) ? Math.abs(design.fieldAngleDeg)
+    : fieldAngles.length ? Math.max(...fieldAngles) : settings.angle;
+
+  return {
+    items, gaps, irisOffset, rearGap, preset,
+    aperture: stop?.aperture ?? Math.min(24, lenses[0].diameter),
+    sensorDistance: x - lastRear,
+    angle,
+  };
+}
+
+const pasteDialog = document.querySelector("#paste-dialog");
+const pasteField = pasteDialog.querySelector("textarea");
+const pasteStatus = pasteDialog.querySelector("[role=status]");
+pasteDialog.querySelector("#cancel-paste").addEventListener("click", () => pasteDialog.close());
+for (const [id, label, parse] of [["#paste-json", "JSON", JSON.parse], ["#paste-zemax", "Zemax", readZemax]]) {
+  document.querySelector(id).addEventListener("click", () => {
+    pasteDialog.querySelector("h2").textContent = "Paste " + label;
+    pasteField.value = "";
+    pasteStatus.textContent = "";
+    pasteDialog.querySelector("form").onsubmit = event => {
+      event.preventDefault();
+      let imported;
+      try {
+        imported = readLensDesign(parse(pasteField.value));
+      } catch (error) {
+        pasteStatus.textContent = error.message;
+        return;
+      }
+      assembly.splice(0, assembly.length, ...imported.items);
+      airGaps.splice(0, airGaps.length, ...imported.gaps);
+      irisItem.offset = imported.irisOffset;
+      rearIrisGap.width = imported.rearGap;
+      nextElementId = assembly.length;
+      settings.aperture = imported.aperture;
+      settings.angle = imported.angle;
+      settings.sensorDistance = imported.sensorDistance;
+      sensor.value = imported.preset;
+      syncAngle();
+      syncDistance();
+      renderAssembly();
+      updateDesign();
+      pasteDialog.close();
+      document.querySelector("#export-status").textContent = label + " imported.";
+    };
+    pasteDialog.showModal();
+    pasteField.focus();
+  });
+}
 
 function hit(point, direction, surface) {
   const [x, y] = point;
@@ -561,7 +784,7 @@ function draw() {
   const end = last + settings.sensorDistance;
   const irisBeyondSensor = irisX !== null && irisX > end;
   const diagramEnd = irisBeyondSensor ? irisX : end;
-  const start = -Math.max(14, (diagramEnd + 14) * 0.16);
+  const start = Math.min(-Math.max(14, (diagramEnd + 14) * 0.16), (irisX ?? 0) - 5);
   focal.textContent = !overlaps && Number.isFinite(focalLength) ? mm(focalLength) : "—";
   tstop.textContent = !overlaps && irisX !== null && !irisBeyondSensor && focalLength > 0 && Number.isFinite(focalLength)
     ? "T" + format.format(focalLength / (pupilDiameter * Math.sqrt(transmission)))

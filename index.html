@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lens Builder Slider</title>
   <link rel="stylesheet" href="style.css">
-  <script defer src="app.js?v=zemax-glass"></script>
+  <script defer src="app.js?v=paste-import"></script>
 </head>
 <body>
   <main>
@@ -24,6 +24,8 @@
     </section>
     <div class="assembly-actions">
       <span id="export-status" role="status"></span>
+      <button type="button" id="paste-json">Paste JSON</button>
+      <button type="button" id="paste-zemax">Paste Zemax</button>
       <button type="button" id="copy-json">Copy JSON</button>
       <button type="button" id="copy-zemax">Copy Zemax</button>
       <button type="button" id="export-zemax">Export Zemax</button>
@@ -33,6 +35,15 @@
       <h2 id="copy-title">Copy export manually</h2>
       <textarea readonly aria-label="Export text" rows="12"></textarea>
       <form method="dialog"><button>Done</button></form>
+    </dialog>
+    <dialog id="paste-dialog" aria-labelledby="paste-title">
+      <h2 id="paste-title">Paste lens design</h2>
+      <form>
+        <textarea required aria-label="Lens design text" rows="12"></textarea>
+        <p role="status"></p>
+        <button type="submit">Replace current design</button>
+        <button type="button" id="cancel-paste">Cancel</button>
+      </form>
     </dialog>
     <p id="save-status" role="status" hidden>Autosave is unavailable in this browser.</p>
     <section id="controls" aria-label="Lens settings"></section>
