@@ -195,7 +195,7 @@ function renderAssembly(focusId) {
   let lensIndex = 0;
   assembly.forEach((element, index) => {
     const isIris = element === irisItem;
-    const name = isIris ? "Iris" : "Element " + element.id;
+    const name = isIris ? "Iris" : "Element " + (lensIndex + 1);
     const box = panel(name);
     box.className = "assembly-item";
     controls.insertBefore(box, rays);
@@ -228,7 +228,7 @@ function renderAssembly(focusId) {
     const remove = document.createElement("button");
     remove.type = "button";
     remove.textContent = "Remove element";
-    remove.setAttribute("aria-label", "Remove element " + element.id);
+    remove.setAttribute("aria-label", "Remove " + name.toLowerCase());
     remove.disabled = airGaps.length === 0;
     remove.title = remove.disabled ? "Keep at least one lens element" : "";
     remove.addEventListener("click", () => {
