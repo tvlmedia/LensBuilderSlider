@@ -77,7 +77,7 @@ function restoreDesign() {
       !Object.hasOwn(formats, saved.sensor) || !saved.settings) return false;
 
   const lenses = saved.assembly.filter(item => item?.id !== irisItem.id);
-  if (lenses.length < 2 || saved.assembly.length !== lenses.length + 1 ||
+  if (lenses.length < 1 || saved.assembly.length !== lenses.length + 1 ||
       saved.airGaps.length !== lenses.length - 1 ||
       !lenses.every(lens => Number.isSafeInteger(lens?.id) && Object.hasOwn(glassIndices, lens.glass) &&
         [lens.front, lens.back, lens.thickness].every(Number.isFinite) &&
@@ -205,6 +205,22 @@ function renderAssembly(focusId) {
       return;
     }
 
+    const gapIndex = lensIndex++;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove element";
+    remove.setAttribute("aria-label", "Remove element " + element.id);
+    remove.disabled = airGaps.length === 0;
+    remove.title = remove.disabled ? "Keep at least one lens element" : "";
+    remove.addEventListener("click", () => {
+      assembly.splice(index, 1);
+      airGaps.splice(Math.min(gapIndex, airGaps.length - 1), 1);
+      renderAssembly();
+      updateDesign();
+      document.querySelector("#add-element").focus();
+    });
+    order.append(remove);
+
     const glassLabel = document.createElement("label");
     glassLabel.className = "glass";
     glassLabel.textContent = "Glass";
@@ -227,7 +243,7 @@ function renderAssembly(focusId) {
     diameterNote.className = "diameter-note";
     box.append(diameterNote);
     diameterNotes.set(element.id, diameterNote);
-    const gap = airGaps[lensIndex++];
+    const gap = airGaps[gapIndex];
     if (gap) slider(box, gap, "width", "Air gap", 0, 28, 0.1);
   });
 }
