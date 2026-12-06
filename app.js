@@ -43,6 +43,7 @@ const formats = {
   "Sony VENICE 65": [53.75, 35.83],
 };
 const settings = { aperture: 16, angle: 12, sensorDistance: 25 };
+const rearIrisGap = { width: 0.1 };
 const frontIrisX = -3;
 const sensor = document.querySelector("#sensor");
 const saveStatus = document.querySelector("#save-status");
@@ -90,6 +91,9 @@ function restoreDesign() {
   assembly.splice(0, assembly.length, ...saved.assembly.map(item => item.id === irisItem.id ? irisItem : item));
   airGaps.splice(0, airGaps.length, ...saved.airGaps);
   Object.assign(settings, saved.settings);
+  if (Number.isFinite(saved.rearIrisGap) && saved.rearIrisGap >= 0 && saved.rearIrisGap <= 28) {
+    rearIrisGap.width = saved.rearIrisGap;
+  }
   nextElementId = Math.max(...lenses.map(lens => lens.id)) + 1;
   sensor.value = saved.sensor;
   return true;
@@ -97,7 +101,9 @@ function restoreDesign() {
 
 function updateDesign() {
   try {
-    localStorage.setItem(storageKey, JSON.stringify({ assembly, airGaps, settings, sensor: sensor.value }));
+    localStorage.setItem(storageKey, JSON.stringify({
+      assembly, airGaps, settings, sensor: sensor.value, rearIrisGap: rearIrisGap.width,
+    }));
     saveStatus.hidden = true;
   } catch {
     saveStatus.hidden = false;
@@ -245,6 +251,9 @@ function renderAssembly(focusId) {
     diameterNotes.set(element.id, diameterNote);
     const gap = airGaps[gapIndex];
     if (gap) slider(box, gap, "width", "Air gap", 0, 28, 0.1);
+    if (assembly[index + 1] === irisItem && index + 2 === assembly.length) {
+      slider(box, rearIrisGap, "width", "Air gap to iris", 0, 28, 0.1);
+    }
   });
 }
 
@@ -318,7 +327,7 @@ function irisPlane(profile, stopIndex) {
   if (stopIndex === 0) return frontIrisX;
   const rear = profile[stopIndex - 1];
   const left = rear.x + Math.max(0, sag(rear.r, rear.height));
-  if (stopIndex === profile.length) return left + 0.1;
+  if (stopIndex === profile.length) return left + rearIrisGap.width;
   const front = profile[stopIndex];
   const right = front.x + Math.min(0, sag(front.r, front.height));
   return right > left ? (left + right) / 2 : null;
@@ -410,13 +419,16 @@ function draw() {
   refocus.disabled = overlaps || focalLength <= 0 || !Number.isFinite(focusDistance) ||
     focusDistance < 3 || focusDistance > 250;
   const end = last + settings.sensorDistance;
-  const start = -Math.max(14, (end + 14) * 0.16);
+  const irisBeyondSensor = irisX !== null && irisX > end;
+  const diagramEnd = irisBeyondSensor ? irisX : end;
+  const start = -Math.max(14, (diagramEnd + 14) * 0.16);
   focal.textContent = !overlaps && Number.isFinite(focalLength) ? mm(focalLength) : "—";
-  tstop.textContent = !overlaps && irisX !== null && focalLength > 0 && Number.isFinite(focalLength)
+  tstop.textContent = !overlaps && irisX !== null && !irisBeyondSensor && focalLength > 0 && Number.isFinite(focalLength)
     ? "T" + format.format(focalLength / (pupilDiameter * Math.sqrt(transmission)))
     : "—";
   status.textContent = overlaps ? "Lens surfaces overlap."
     : irisX === null ? "The air gap is too narrow for the iris."
+    : irisBeyondSensor ? "The iris is behind the sensor. Reduce the air gap or move the sensor back."
     : focalLength <= 0 || focus <= last ? "No real focus behind the lens." : "";
   status.hidden = !status.textContent;
   const [sensorWidth, sensorHeight] = formats[sensor.value];
@@ -433,8 +445,8 @@ function draw() {
   const opening = settings.aperture / 2;
   const irisHeight = Math.max(opening, profile[stopIndex - 1]?.height ?? 0, profile[stopIndex]?.height ?? 0) + 2;
   const diagramHeight = 2 * Math.max(sensorHeight / 2, lensHeight, irisX === null ? 0 : irisHeight) + 12;
-  const scale = Math.min((width - 36) / (end - start + 5), (height - 26) / diagramHeight);
-  const origin = (width - (end + start) * scale) / 2;
+  const scale = Math.min((width - 36) / (diagramEnd - start + 5), (height - 26) / diagramHeight);
+  const origin = (width - (diagramEnd + start) * scale) / 2;
   const px = x => origin + x * scale;
   const py = y => height / 2 - y * scale;
 
@@ -454,7 +466,7 @@ function draw() {
   }
 
   ctx.setLineDash([5, 5]);
-  path([[start, 0], [end + 4, 0]], "#53616e");
+  path([[start, 0], [diagramEnd + 4, 0]], "#53616e");
   ctx.setLineDash([]);
   for (let i = 0; i < profile.length; i += 2) {
     const left = profile[i];
@@ -468,7 +480,7 @@ function draw() {
     });
     path([...edge(left), ...edge(right).reverse()], "#7794a7", "#233b4d");
   }
-  if (!overlaps && irisX !== null) {
+  if (!overlaps && irisX !== null && !irisBeyondSensor) {
     const angle = settings.angle * Math.PI / 180;
     for (const [incidence, color] of [[0, "#76ddf1"], [angle, "#ffba79"]]) {
       const shift = propagate(beforeStop, 0, Math.tan(incidence)).height;
