@@ -1,19 +1,19 @@
 "use strict";
 
-// Refractive indices at the d line (587.6 nm), from the Lens Builder SCHOTT catalog.
-const glassIndices = {
-  "Generic glass": 1.52,
-  "N-BK7": 1.5168,
-  "N-BAK4": 1.56883,
-  "N-SK16": 1.62041,
-  "N-PK52A": 1.497,
-  "N-F2": 1.62005,
-  "N-SF5": 1.67271,
-  "N-SF6": 1.80518,
-  "N-SF10": 1.72828,
-  "N-SF11": 1.78472,
-  "N-LAK22": 1.65113,
-  "N-LASF9": 1.85025,
+// SCHOTT d-line indices and Abbe numbers from the Lens Builder catalog.
+const glasses = {
+  "Generic glass": { nd: 1.52, vd: 1e6 },
+  "N-BK7": { nd: 1.5168, vd: 64.17 },
+  "N-BAK4": { nd: 1.56883, vd: 55.98 },
+  "N-SK16": { nd: 1.62041, vd: 60.32 },
+  "N-PK52A": { nd: 1.497, vd: 81.61 },
+  "N-F2": { nd: 1.62005, vd: 36.43 },
+  "N-SF5": { nd: 1.67271, vd: 32.25 },
+  "N-SF6": { nd: 1.80518, vd: 25.36 },
+  "N-SF10": { nd: 1.72828, vd: 28.53 },
+  "N-SF11": { nd: 1.78472, vd: 25.68 },
+  "N-LAK22": { nd: 1.65113, vd: 55.89 },
+  "N-LASF9": { nd: 1.85025, vd: 32.17 },
 };
 const defaultDiameter = 24;
 const minDiameter = 1;
@@ -80,7 +80,7 @@ function restoreDesign() {
   const lenses = saved.assembly.filter(item => item?.id !== irisItem.id);
   if (lenses.length < 1 || saved.assembly.length !== lenses.length + 1 ||
       saved.airGaps.length !== lenses.length - 1 ||
-      !lenses.every(lens => Number.isSafeInteger(lens?.id) && Object.hasOwn(glassIndices, lens.glass) &&
+      !lenses.every(lens => Number.isSafeInteger(lens?.id) && Object.hasOwn(glasses, lens.glass) &&
         [lens.front, lens.back, lens.thickness].every(Number.isFinite) &&
         (lens.diameter === undefined ||
           (Number.isFinite(lens.diameter) && lens.diameter >= minDiameter && lens.diameter <= maxDiameter))) ||
@@ -231,8 +231,8 @@ function renderAssembly(focusId) {
     glassLabel.className = "glass";
     glassLabel.textContent = "Glass";
     const glassSelect = document.createElement("select");
-    for (const [glassName, refractiveIndex] of Object.entries(glassIndices)) {
-      glassSelect.add(new Option(glassName + " · " + refractiveIndex, glassName));
+    for (const [glassName, { nd }] of Object.entries(glasses)) {
+      glassSelect.add(new Option(glassName + " · " + nd, glassName));
     }
     glassSelect.value = element.glass;
     glassSelect.addEventListener("change", () => {
@@ -292,7 +292,7 @@ function surfaces() {
     const rearRadius = radius(element.back);
     const requestedHeight = element.diameter / 2;
     const height = Math.min(requestedHeight, Math.abs(frontRadius) || Infinity, Math.abs(rearRadius) || Infinity);
-    const front = { x, r: frontRadius, n: glassIndices[element.glass], height, requestedHeight, elementId: element.id };
+    const front = { x, r: frontRadius, n: glasses[element.glass].nd, height, requestedHeight, elementId: element.id };
     x += element.thickness;
     const back = { x, r: rearRadius, n: 1, height };
     x += airGaps[index]?.width ?? 0;
@@ -349,10 +349,11 @@ function buildLensJson() {
       x: surface.x, R: surface.r, ap: surface.height,
       glass: element ? element.glass.toUpperCase() : "AIR",
       nd: element ? surface.n : null,
+      vd: element ? glasses[element.glass].vd : null,
       surfaceLabel: "L" + (Math.floor(index / 2) + 1) + (isFront ? " FRONT" : " REAR"),
     };
   });
-  const special = (type, x, ap) => ({ type, x, R: 0, ap, glass: "AIR", nd: null, surfaceLabel: type });
+  const special = (type, x, ap) => ({ type, x, R: 0, ap, glass: "AIR", nd: null, vd: null, surfaceLabel: type });
   lensRows.splice(stopIndex, 0, special("STOP", irisX, settings.aperture / 2));
   lensRows.unshift(special("OBJ", lensRows[0].x, Math.max(60, ...profile.map(surface => surface.height))));
   lensRows.push(special("IMS", imageX, height / 2));
@@ -373,7 +374,6 @@ function buildLensJson() {
       ap_optical: surface.ap,
       ap_mech: type === "IMS" ? surface.ap : null,
       originalGlass: surface.glass,
-      vd: surface.glass === "GENERIC GLASS" ? 1e6 : null,
       stop: type === "STOP",
       vx: x,
     })),
@@ -444,7 +444,7 @@ function buildZemaxText() {
       lines.push("  COMM Generic glass (approximate constant index)",
         "  GLAS ___BLANK 0 0 " + surface.nd + " " + surface.vd);
     } else if (surface.glass !== "AIR") {
-      lines.push("  GLAS " + surface.glass);
+      lines.push("  GLAS " + surface.glass + " 0 0 " + surface.nd + " " + surface.vd);
     }
   }
   return [...lines, ""].join("\r\n");
