@@ -55,7 +55,7 @@ input[type=range] { width: 100%; margin: 0; grid-column: 1 / -1; accent-color: v
 #controls { margin-top: 10px; }
 #save-status { color: var(--field); font-size: .85rem; }
 .diameter-note { margin: 4px 0 0; color: var(--muted); font-size: .75rem; }
-#copy-status { color: var(--muted); font-size: .85rem; }
+#export-status { color: var(--muted); font-size: .85rem; }
 #copy-dialog { width: min(660px, calc(100% - 32px)); background: var(--panel); color: inherit; border: 1px solid var(--border); border-radius: 12px; }
 #copy-dialog::backdrop { background: #000a; }
 #copy-dialog h2 { margin: 0 0 10px; font-size: 1rem; }

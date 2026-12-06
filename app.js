@@ -389,7 +389,7 @@ function buildLensJson() {
 }
 
 document.querySelector("#copy-json").addEventListener("click", async () => {
-  const message = document.querySelector("#copy-status");
+  const message = document.querySelector("#export-status");
   let json;
   try {
     json = JSON.stringify(buildLensJson(), null, 2);
@@ -409,6 +409,58 @@ document.querySelector("#copy-json").addEventListener("click", async () => {
     field.focus();
     field.select();
   }
+});
+
+function buildZemaxText() {
+  const design = buildLensJson();
+  const lines = [
+    "MODE SEQ",
+    "NAME " + design.name,
+    "UNIT MM",
+    "GCAT SCHOTT",
+    "WAVM 1 0.5876 1",
+    "PWAV 1",
+    "FTYP 0",
+    "YFLN 0 " + design.fieldAngleDeg,
+    "FWGN 1 1",
+  ];
+  for (const [index, surface] of design.surfaces.entries()) {
+    lines.push(
+      "SURF " + index,
+      "  TYPE STANDARD",
+      "  CURV " + (surface.R === 0 ? 0 : 1 / surface.R),
+      "  DISZ " + (index === 0 ? "INFINITY" : surface.t),
+      "  DIAM " + surface.ap_optical,
+    );
+    if (surface.stop) lines.push("  STOP");
+    if (surface.glass === "GENERIC GLASS") {
+      lines.push("  COMM Generic glass (approximate constant index)",
+        "  GLAS ___BLANK 0 0 " + surface.nd + " " + surface.vd);
+    } else if (surface.glass !== "AIR") {
+      lines.push("  GLAS " + surface.glass);
+    }
+  }
+  return [...lines, ""].join("\r\n");
+}
+
+document.querySelector("#export-zemax").addEventListener("click", () => {
+  const message = document.querySelector("#export-status");
+  let text;
+  try {
+    text = buildZemaxText();
+  } catch (error) {
+    message.textContent = error.message;
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "lens-builder-slider.zmx";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  message.textContent = "Zemax file ready.";
 });
 
 function hit(point, direction, surface) {
