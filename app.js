@@ -388,28 +388,35 @@ function buildLensJson() {
   };
 }
 
-document.querySelector("#copy-json").addEventListener("click", async () => {
+async function copyExport(format, buildText) {
   const message = document.querySelector("#export-status");
-  let json;
+  let text;
   try {
-    json = JSON.stringify(buildLensJson(), null, 2);
+    text = buildText();
   } catch (error) {
     message.textContent = error.message;
     return;
   }
   try {
-    await navigator.clipboard.writeText(json);
-    message.textContent = "JSON copied.";
+    await navigator.clipboard.writeText(text);
+    message.textContent = format + " copied.";
   } catch {
     const dialog = document.querySelector("#copy-dialog");
     const field = dialog.querySelector("textarea");
+    dialog.querySelector("#copy-title").textContent = "Copy " + format + " manually";
+    field.setAttribute("aria-label", format + " export text");
     message.textContent = "";
-    field.value = json;
+    field.value = text;
     dialog.showModal();
     field.focus();
     field.select();
   }
-});
+}
+
+document.querySelector("#copy-json").addEventListener("click", () =>
+  copyExport("JSON", () => JSON.stringify(buildLensJson(), null, 2)));
+document.querySelector("#copy-zemax").addEventListener("click", () =>
+  copyExport("Zemax", buildZemaxText));
 
 function buildZemaxText() {
   const design = buildLensJson();

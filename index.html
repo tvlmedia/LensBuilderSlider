@@ -25,12 +25,13 @@
     <div class="assembly-actions">
       <span id="export-status" role="status"></span>
       <button type="button" id="copy-json">Copy JSON</button>
+      <button type="button" id="copy-zemax">Copy Zemax</button>
       <button type="button" id="export-zemax">Export Zemax</button>
       <button type="button" id="add-element">+ Add element</button>
     </div>
     <dialog id="copy-dialog" aria-labelledby="copy-title">
-      <h2 id="copy-title">Copy JSON manually</h2>
-      <textarea readonly aria-label="Lens design JSON" rows="12"></textarea>
+      <h2 id="copy-title">Copy export manually</h2>
+      <textarea readonly aria-label="Export text" rows="12"></textarea>
       <form method="dialog"><button>Done</button></form>
     </dialog>
     <p id="save-status" role="status" hidden>Autosave is unavailable in this browser.</p>
