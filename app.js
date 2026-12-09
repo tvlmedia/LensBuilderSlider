@@ -20,6 +20,7 @@ const minDiameter = 1;
 const maxDiameter = 120;
 const diameterNotes = new Map();
 const transmission = 0.9;
+const overlapTolerance = 1e-8;
 const irisItem = { id: "iris" };
 const assembly = [
   irisItem,
@@ -808,6 +809,58 @@ function trace(profile, stop, y, angle, start, end, onHit) {
   return path;
 }
 
+function lensOverlap(rear, front) {
+  const edge = Math.min(rear.height, front.height);
+  return rear.x + sag(rear.r, edge) - (front.x + sag(front.r, edge));
+}
+
+function irisOverlap(rear, front, irisX) {
+  const opening = settings.aperture / 2;
+  const before = rear && rear.height > opening
+    ? rear.x + Math.max(sag(rear.r, opening), sag(rear.r, rear.height)) - irisX : 0;
+  const after = front && front.height > opening
+    ? irisX - (front.x + Math.min(sag(front.r, opening), sag(front.r, front.height))) : 0;
+  return { before, after };
+}
+
+function clearAirGapOverlaps() {
+  let profile = surfaces();
+  const irisIndex = assembly.indexOf(irisItem);
+  const stopIndex = irisIndex * 2;
+  const rear = profile[stopIndex - 1];
+  const front = profile[stopIndex];
+  const irisX = irisPlane(profile, stopIndex);
+  let widened = false;
+  const extraClearance = overlap => overlap > overlapTolerance ? overlap + 1e-6 : 0;
+
+  if (front) {
+    const gap = airGaps[irisIndex - 1];
+    // If the default iris cannot fit, start from the gap midpoint and clear each side.
+    const x = irisX ?? (rear.x + front.x) / 2;
+    const { before, after } = irisOverlap(rear, front, x);
+    const addBefore = extraClearance(before);
+    const addAfter = extraClearance(after);
+    if (gap && (addBefore || addAfter || irisX === null)) {
+      irisItem.offset = x - rear.x + addBefore;
+      gap.width += addBefore + addAfter;
+      widened = true;
+      profile = surfaces();
+    } else if (!gap && addAfter) {
+      irisItem.offset = x - addAfter;
+      widened = true;
+    }
+  }
+
+  for (let index = 0; index < airGaps.length; index++) {
+    const extra = extraClearance(lensOverlap(profile[2 * index + 1], profile[2 * index + 2]));
+    if (extra) {
+      airGaps[index].width += extra;
+      widened = true;
+    }
+  }
+  return widened;
+}
+
 function rayLayout(profile) {
   const stopIndex = 2 * assembly.indexOf(irisItem);
   const irisX = irisPlane(profile, stopIndex);
@@ -827,18 +880,16 @@ function rayLayout(profile) {
   for (let i = 1; i < profile.length - 1; i += 2) {
     const rear = profile[i];
     const front = profile[i + 1];
-    const edge = Math.min(rear.height, front.height);
-    if (rear.x + sag(rear.r, edge) > front.x + sag(front.r, edge) + 1e-8) {
+    if (lensOverlap(rear, front) > overlapTolerance) {
       overlaps.push("Elements " + ((i + 1) / 2) + " and " + ((i + 3) / 2) + " overlap. Reduce a diameter or increase the air gap.");
     }
   }
   if (irisX !== null) {
     const rear = profile[stopIndex - 1];
     const front = profile[stopIndex];
-    const rearCrosses = rear && rear.height > stop.height &&
-      rear.x + Math.max(sag(rear.r, stop.height), sag(rear.r, rear.height)) > irisX + 1e-8;
-    const frontCrosses = front && front.height > stop.height &&
-      front.x + Math.min(sag(front.r, stop.height), sag(front.r, front.height)) < irisX - 1e-8;
+    const { before, after } = irisOverlap(rear, front, irisX);
+    const rearCrosses = before > overlapTolerance;
+    const frontCrosses = after > overlapTolerance;
     if (rearCrosses || frontCrosses) {
       const elements = [rearCrosses && stopIndex / 2, frontCrosses && stopIndex / 2 + 1].filter(Boolean);
       overlaps.push((elements.length === 1 ? "Element " : "Elements ") + elements.join(" and ") +
@@ -888,9 +939,13 @@ function traceBundles(layout, onPath, onHit) {
 
 document.querySelector("#auto-edge").addEventListener("click", () => {
   const message = document.querySelector("#export-status");
+  const widenedBeforeTrace = clearAirGapOverlaps();
   const layout = rayLayout(surfaces());
   if (!layout.canTrace) {
-    message.textContent = "Auto-edge needs a traceable design. Check the message below the diagram.";
+    if (widenedBeforeTrace) renderAssembly();
+    updateDesign();
+    message.textContent = (widenedBeforeTrace ? "Air gaps widened. " : "") +
+      "Auto-edge needs a traceable design. Check the message below the diagram.";
     return;
   }
   const radii = new Map();
@@ -900,10 +955,12 @@ document.querySelector("#auto-edge").addEventListener("click", () => {
     const diameter = Math.round(4 * (radii.get(element.id) + 0.5)) / 2;
     element.diameter = Math.min(maxDiameter, Math.max(minDiameter, diameter));
   }
+  const widenedAfterFit = clearAirGapOverlaps();
   renderAssembly();
   updateDesign();
-  message.textContent = radii.size === 0 ? "No rays reached the lenses."
+  const fitted = radii.size === 0 ? "No rays reached the lenses."
     : "Auto-edge fitted " + radii.size + " of " + (assembly.length - 1) + " lens elements.";
+  message.textContent = (widenedBeforeTrace || widenedAfterFit ? "Air gaps widened. " : "") + fitted;
 });
 
 function draw() {
