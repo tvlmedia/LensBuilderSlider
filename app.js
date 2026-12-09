@@ -91,7 +91,10 @@ function restoreDesign() {
 
   const savedIris = saved.assembly.find(item => item.id === irisItem.id);
   if (Number.isFinite(savedIris.offset)) irisItem.offset = savedIris.offset;
-  for (const lens of lenses) lens.diameter ??= defaultDiameter;
+  for (const lens of lenses) {
+    lens.diameter ??= defaultDiameter;
+    lens.thickness = Math.max(1, lens.thickness);
+  }
   assembly.splice(0, assembly.length, ...saved.assembly.map(item => item.id === irisItem.id ? irisItem : item));
   airGaps.splice(0, airGaps.length, ...saved.airGaps);
   Object.assign(settings, saved.settings);
@@ -338,10 +341,24 @@ function surfaces() {
     const frontRadius = radius(element.front);
     const rearRadius = radius(element.back);
     const requestedHeight = element.diameter / 2;
-    const height = Math.min(requestedHeight, Math.abs(frontRadius) || Infinity, Math.abs(rearRadius) || Infinity);
-    const front = { x, r: frontRadius, n: (element.customGlass ?? glasses[element.glass]).nd, height, requestedHeight, elementId: element.id };
+    let height = Math.min(requestedHeight, Math.abs(frontRadius) || Infinity, Math.abs(rearRadius) || Infinity);
+    let diameterLimit = height < requestedHeight ? "surface radius" : "";
+    const edgeThickness = y => element.thickness + sag(rearRadius, y) - sag(frontRadius, y);
+    if (edgeThickness(height) < 1) {
+      // The difference between the two spherical sags is monotonic.
+      let low = 0;
+      let high = height;
+      for (let iteration = 0; iteration < 40; iteration++) {
+        const middle = (low + high) / 2;
+        if (edgeThickness(middle) >= 1) low = middle;
+        else high = middle;
+      }
+      height = low < 1e-6 ? 0 : low;
+      diameterLimit = "1 mm minimum edge thickness";
+    }
+    const front = { x, r: frontRadius, n: (element.customGlass ?? glasses[element.glass]).nd, height, diameterLimit, elementId: element.id };
     x += element.thickness;
-    const back = { x, r: rearRadius, n: 1, height };
+    const back = { x, r: rearRadius, n: 1, height, elementId: element.id };
     x += airGaps[index]?.width ?? 0;
     return [front, back];
   });
@@ -357,7 +374,7 @@ function propagate(profile, height = 1, slope = 0) {
   let inputLimit = Infinity;
   for (const surface of profile) {
     height += (surface.x - x) * slope / n;
-    if (surface.height && height !== 0) inputLimit = Math.min(inputLimit, surface.height / Math.abs(height));
+    if (surface.height !== undefined && height !== 0) inputLimit = Math.min(inputLimit, surface.height / Math.abs(height));
     if (surface.r) slope -= height * (surface.n - n) / surface.r;
     x = surface.x;
     n = surface.n;
@@ -386,9 +403,9 @@ function irisPlane(profile, stopIndex) {
 
 function buildLensJson() {
   const profile = surfaces();
-  const stopIndex = 2 * assembly.indexOf(irisItem);
-  const irisX = irisPlane(profile, stopIndex);
-  const imageX = profile.at(-1).x + settings.sensorDistance;
+  const { stopIndex, irisX, end: imageX, overlaps } = rayLayout(profile);
+  if (overlaps.length) throw new Error(overlaps[0]);
+  if (profile.some(surface => surface.height === 0)) throw new Error("A lens has no usable diameter.");
   if (irisX === null) throw new Error("The air gap is too narrow for the iris.");
   if (irisX > imageX) throw new Error("Move the iris in front of the sensor before copying.");
 
@@ -620,7 +637,7 @@ function readLensDesign(design) {
       }
       lenses.push({
         id: lenses.length + 1, glass: front.glass, customGlass: front.customGlass,
-        front: front.R ? 1000 / front.R : 0, back: R ? 1000 / R : 0, thickness, diameter,
+        front: front.R ? 1000 / front.R : 0, back: R ? 1000 / R : 0, thickness: Math.max(1, thickness), diameter,
       });
       lastRear = x;
       front = undefined;
@@ -744,7 +761,7 @@ function hit(point, direction, surface) {
   return null;
 }
 
-function trace(profile, stop, y, angle, start, end) {
+function trace(profile, stop, y, angle, start, end, onHit) {
   let direction = [Math.cos(angle), Math.sin(angle)];
   let point = [start, y + start * Math.tan(angle)];
   let n = 1;
@@ -764,6 +781,7 @@ function trace(profile, stop, y, angle, start, end) {
       path.pop();
       return path;
     }
+    onHit?.(surface.elementId, Math.abs(next[1]));
     const ny = surface.r ? -next[1] / surface.r : 0;
     const nx = Math.sqrt(Math.max(0, 1 - ny * ny));
     const following = profile[index + 1];
@@ -772,6 +790,7 @@ function trace(profile, stop, y, angle, start, end) {
     if (surface.n === 1 && following && following.n !== 1 && surface.x === following.x &&
         (surface.r === following.r || Math.abs(next[1]) <= 1e-8) &&
         Math.abs(next[1]) <= following.height + 1e-8) {
+      onHit?.(following.elementId, Math.abs(next[1]));
       nextIndex = following.n;
       index++;
     }
@@ -787,8 +806,7 @@ function trace(profile, stop, y, angle, start, end) {
   return path;
 }
 
-function draw() {
-  const profile = surfaces();
+function rayLayout(profile) {
   const stopIndex = 2 * assembly.indexOf(irisItem);
   const irisX = irisPlane(profile, stopIndex);
   const stop = { x: irisX, r: 0, n: 1, height: settings.aperture / 2 };
@@ -797,28 +815,91 @@ function draw() {
   const beforeStop = rayProfile.slice(0, stopIndex + 1);
   const pupilScale = irisX === null ? NaN : propagate(beforeStop).height;
   const pupilDiameter = irisX === null ? NaN : 2 * propagate(rayProfile).inputLimit;
-  const last = profile.at(-1).x;
-  const { focalLength, focus } = paraxial(profile);
-  const overlaps = profile.some((surface, index) => {
-    const next = profile[index + 1];
-    if (!next) return false;
-    const edge = Math.min(surface.height, next.height);
-    return surface.x + sag(surface.r, edge) > next.x + sag(next.r, edge) + 1e-8;
-  });
-  const focusDistance = focus - last;
-  refocus.disabled = overlaps || focalLength <= 0 || !Number.isFinite(focusDistance) ||
-    focusDistance < 3 || focusDistance > 250;
-  const end = last + settings.sensorDistance;
+  const end = profile.at(-1).x + settings.sensorDistance;
   const irisBeyondSensor = irisX !== null && irisX > end;
   const diagramEnd = irisBeyondSensor ? irisX : end;
-  const start = Math.min(-Math.max(14, (diagramEnd + 14) * 0.16), (irisX ?? 0) - 5);
-  focal.textContent = !overlaps && Number.isFinite(focalLength) ? mm(focalLength) : "—";
-  tstop.textContent = !overlaps && irisX !== null && !irisBeyondSensor && focalLength > 0 && Number.isFinite(focalLength)
+  const first = profile[0];
+  const frontEdge = Math.min(first.x, first.x + sag(first.r, first.height));
+  const start = Math.min(-Math.max(14, (diagramEnd + 14) * 0.16), (irisX ?? 0) - 5, frontEdge - 5);
+  const overlaps = [];
+  for (let i = 1; i < profile.length - 1; i += 2) {
+    const rear = profile[i];
+    const front = profile[i + 1];
+    const edge = Math.min(rear.height, front.height);
+    if (rear.x + sag(rear.r, edge) > front.x + sag(front.r, edge) + 1e-8) {
+      overlaps.push("Elements " + ((i + 1) / 2) + " and " + ((i + 3) / 2) + " overlap. Reduce a diameter or increase the air gap.");
+    }
+  }
+  if (irisX !== null) {
+    const rear = profile[stopIndex - 1];
+    const front = profile[stopIndex];
+    const rearCrosses = rear && rear.height > stop.height &&
+      rear.x + Math.max(sag(rear.r, stop.height), sag(rear.r, rear.height)) > irisX + 1e-8;
+    const frontCrosses = front && front.height > stop.height &&
+      front.x + Math.min(sag(front.r, stop.height), sag(front.r, front.height)) < irisX - 1e-8;
+    if (rearCrosses || frontCrosses) {
+      const elements = [rearCrosses && stopIndex / 2, frontCrosses && stopIndex / 2 + 1].filter(Boolean);
+      overlaps.push((elements.length === 1 ? "Element " : "Elements ") + elements.join(" and ") +
+        " intersect" + (elements.length === 1 ? "s" : "") + " the iris. Reduce the diameter or adjust the iris gap.");
+    }
+  }
+  const canTrace = overlaps.length === 0 && irisX !== null && !irisBeyondSensor && pupilDiameter > 0;
+  return { stopIndex, irisX, stop, rayProfile, beforeStop, pupilScale, pupilDiameter,
+    end, diagramEnd, start, irisBeyondSensor, overlaps, canTrace };
+}
+
+function traceBundles(layout, onPath, onHit) {
+  const { beforeStop, pupilScale, pupilDiameter, rayProfile, stop, start, end } = layout;
+  const angle = settings.angle * Math.PI / 180;
+  for (const [incidence, color] of [[0, "#76ddf1"], [angle, "#ffba79"]]) {
+    const shift = propagate(beforeStop, 0, Math.tan(incidence)).height;
+    const center = Math.abs(pupilScale) > 1e-8 ? -shift / pupilScale : 0;
+    for (let i = -2; i <= 2; i++) {
+      const y = center + i * pupilDiameter / 4 * 0.99;
+      const points = trace(rayProfile, stop, y, incidence, start, end, onHit);
+      onPath?.(points, color);
+    }
+  }
+}
+
+document.querySelector("#auto-edge").addEventListener("click", () => {
+  const message = document.querySelector("#export-status");
+  const layout = rayLayout(surfaces());
+  if (!layout.canTrace) {
+    message.textContent = "Auto-edge needs a traceable design. Check the message below the diagram.";
+    return;
+  }
+  const radii = new Map();
+  traceBundles(layout, null, (id, y) => radii.set(id, Math.max(radii.get(id) ?? 0, y)));
+  for (const element of assembly) {
+    if (!radii.has(element.id)) continue;
+    const diameter = Math.round(4 * (radii.get(element.id) + 0.5)) / 2;
+    element.diameter = Math.min(maxDiameter, Math.max(minDiameter, diameter));
+  }
+  renderAssembly();
+  updateDesign();
+  message.textContent = radii.size === 0 ? "No rays reached the lenses."
+    : "Auto-edge fitted " + radii.size + " of " + (assembly.length - 1) + " lens elements.";
+});
+
+function draw() {
+  const profile = surfaces();
+  const layout = rayLayout(profile);
+  const { stopIndex, irisX, pupilDiameter, irisBeyondSensor, overlaps, end, diagramEnd, start } = layout;
+  const geometryInvalid = overlaps.length > 0;
+  const last = profile.at(-1).x;
+  const { focalLength, focus } = paraxial(profile);
+  const focusDistance = focus - last;
+  refocus.disabled = geometryInvalid || focalLength <= 0 || !Number.isFinite(focusDistance) ||
+    focusDistance < 3 || focusDistance > 250;
+  focal.textContent = !geometryInvalid && Number.isFinite(focalLength) ? mm(focalLength) : "—";
+  tstop.textContent = layout.canTrace && focalLength > 0 && Number.isFinite(focalLength)
     ? "T" + format.format(focalLength / (pupilDiameter * Math.sqrt(transmission)))
     : "—";
-  status.textContent = overlaps ? "Lens surfaces overlap."
+  status.textContent = geometryInvalid ? overlaps.join(" ")
     : irisX === null ? "The air gap is too narrow for the iris."
     : irisBeyondSensor ? "The iris is behind the sensor. Reduce the air gap or move the sensor back."
+    : pupilDiameter === 0 ? "A lens has no usable diameter. Increase its center thickness or flatten a surface."
     : focalLength <= 0 || focus <= last ? "No real focus behind the lens." : "";
   status.hidden = !status.textContent;
   const [sensorWidth, sensorHeight] = formats[sensor.value];
@@ -862,25 +943,15 @@ function draw() {
     const left = profile[i];
     const right = profile[i + 1];
     const note = diameterNotes.get(left.elementId);
-    note.hidden = left.height === left.requestedHeight;
-    note.textContent = note.hidden ? "" : "Effective diameter: " + inputFormat.format(2 * left.height) + " mm (limited by radius)";
+    note.hidden = !left.diameterLimit;
+    note.textContent = note.hidden ? "" : "Effective diameter: " + inputFormat.format(2 * left.height) + " mm (limited by " + left.diameterLimit + ")";
     const edge = surface => Array.from({ length: 41 }, (_, j) => {
       const y = surface.height * (j / 20 - 1);
       return [surface.x + sag(surface.r, y), y];
     });
     path([...edge(left), ...edge(right).reverse()], "#7794a7", "#233b4d");
   }
-  if (!overlaps && irisX !== null && !irisBeyondSensor) {
-    const angle = settings.angle * Math.PI / 180;
-    for (const [incidence, color] of [[0, "#76ddf1"], [angle, "#ffba79"]]) {
-      const shift = propagate(beforeStop, 0, Math.tan(incidence)).height;
-      const center = Math.abs(pupilScale) > 1e-8 ? -shift / pupilScale : 0;
-      for (let i = -2; i <= 2; i++) {
-        const y = center + i * pupilDiameter / 4 * 0.99;
-        path(trace(rayProfile, stop, y, incidence, start, end), color);
-      }
-    }
-  }
+  if (layout.canTrace) traceBundles(layout, path);
   ctx.lineWidth = 3;
   if (irisX !== null) {
     for (const side of [-1, 1]) {
