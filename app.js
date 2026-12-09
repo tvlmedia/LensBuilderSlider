@@ -362,6 +362,9 @@ function surfaces() {
     const front = { x, r: frontRadius, n: (element.customGlass ?? glasses[element.glass]).nd, height, diameterLimit, elementId: element.id };
     x += element.thickness;
     const back = { x, r: rearRadius, n: 1, height, elementId: element.id };
+    const rim = { from: front.x + sag(front.r, height), to: back.x + sag(back.r, height) };
+    front.rim = rim;
+    back.rim = rim;
     x += airGaps[index]?.width ?? 0;
     return [front, back];
   });
@@ -764,6 +767,21 @@ function hit(point, direction, surface) {
   return null;
 }
 
+function hitRim([x, y], [dx, dy], { rim, height }) {
+  if (!rim || height <= 0) return null;
+  if (Math.abs(dy) < 1e-12) {
+    if (Math.abs(Math.abs(y) - height) > overlapTolerance || x > rim.to) return null;
+    return [Math.max(x, rim.from), Math.sign(y) * height];
+  }
+  const firstEdge = dy > 0 ? -height : height;
+  for (const edge of [firstEdge, -firstEdge]) {
+    const t = (edge - y) / dy;
+    const at = x + t * dx;
+    if (t >= 0 && at >= rim.from && at <= rim.to) return [at, edge];
+  }
+  return null;
+}
+
 function trace(profile, stop, y, angle, start, end, onHit) {
   let direction = [Math.cos(angle), Math.sin(angle)];
   let point = [start, y + start * Math.tan(angle)];
@@ -772,17 +790,27 @@ function trace(profile, stop, y, angle, start, end, onHit) {
   for (let index = 0; index < profile.length; index++) {
     const surface = profile[index];
     const next = hit(point, direction, surface);
-    if (!next) return path;
+    const insideFace = next && Math.abs(next[1]) <= surface.height + overlapTolerance;
+    const rim = hitRim(point, direction, surface);
+    if (rim && (!insideFace || rim[0] <= next[0] + overlapTolerance)) {
+      if (rim[0] > end) break;
+      path.push(rim);
+      onHit?.(surface.elementId, Math.abs(rim[1]));
+      return path;
+    }
+    if (!next || (surface !== stop && !insideFace)) {
+      // A ray that misses the entire finite element is clipped at its aperture station.
+      if (surface.rim && surface.x > point[0] && surface.x < end) {
+        path.push([surface.x, point[1] + (surface.x - point[0]) * direction[1] / direction[0]]);
+      }
+      return path;
+    }
     if (next[0] > end) break;
     path.push(next);
     if (surface === stop) {
       if (Math.abs(next[1]) > settings.aperture / 2 + 1e-8) return path;
       point = next;
       continue;
-    }
-    if (Math.abs(next[1]) > surface.height + 1e-8) {
-      path.pop();
-      return path;
     }
     onHit?.(surface.elementId, Math.abs(next[1]));
     const ny = surface.r ? -next[1] / surface.r : 0;
@@ -1025,11 +1053,15 @@ function draw() {
     const note = diameterNotes.get(left.elementId);
     note.hidden = !left.diameterLimit;
     note.textContent = note.hidden ? "" : "Effective diameter: " + inputFormat.format(2 * left.height) + " mm (limited by " + left.diameterLimit + ")";
-    const edge = surface => Array.from({ length: 41 }, (_, j) => {
+    const face = surface => Array.from({ length: 41 }, (_, j) => {
       const y = surface.height * (j / 20 - 1);
       return [surface.x + sag(surface.r, y), y];
     });
-    path([...edge(left), ...edge(right).reverse()], "#7794a7", "#233b4d");
+    // At both ends of the faces, the outline follows the straight rim.
+    path([...face(left), ...face(right).reverse()], "#7794a7", "#233b4d");
+    for (const y of [-left.height, left.height]) {
+      path([[left.rim.from, y], [left.rim.to, y]], "#9cb6c6");
+    }
   }
   if (layout.canTrace) traceBundles(layout, path);
   ctx.lineWidth = 3;
