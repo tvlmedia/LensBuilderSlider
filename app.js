@@ -325,7 +325,9 @@ refocus.textContent = "Set to focus";
 sensorPanel.append(refocus);
 function focusSensor() {
   const profile = surfaces();
-  settings.sensorDistance = Math.min(250, Math.max(3, paraxial(profile).focus - profile.at(-1).x));
+  const distance = centerRayFocus(profile, rayLayout(profile));
+  if (distance === null) return;
+  settings.sensorDistance = distance;
   syncDistance();
 }
 refocus.addEventListener("click", () => {
@@ -848,14 +850,36 @@ function rayLayout(profile) {
     end, diagramEnd, start, irisBeyondSensor, overlaps, canTrace };
 }
 
+function bundleStep(layout) {
+  return layout.pupilDiameter * 0.99 / 4;
+}
+
+function centerRayFocus(profile, layout) {
+  if (layout.irisX === null || layout.overlaps.length || !(layout.pupilDiameter > 0)) return null;
+  const rear = profile.at(-1);
+  const glassEnd = rear.x + Math.max(0, sag(rear.r, rear.height));
+  const clearEnd = Math.max(glassEnd, layout.irisX);
+  const sampleX = clearEnd + 1;
+  // The other inner on-axis ray is its mirror about the optical axis.
+  const path = trace(layout.rayProfile, layout.stop, bundleStep(layout), 0, layout.start, sampleX);
+  const [x, y] = path.at(-1);
+  if (path.length < 2 || x !== sampleX) return null;
+  const [previousX, previousY] = path.at(-2);
+  const slope = (y - previousY) / (x - previousX);
+  if (Math.abs(slope) < 1e-12) return null;
+  const focusX = x - y / slope;
+  const distance = focusX - rear.x;
+  return focusX > clearEnd && distance >= 3 && distance <= 250 ? distance : null;
+}
+
 function traceBundles(layout, onPath, onHit) {
-  const { beforeStop, pupilScale, pupilDiameter, rayProfile, stop, start, end } = layout;
+  const { beforeStop, pupilScale, rayProfile, stop, start, end } = layout;
   const angle = settings.angle * Math.PI / 180;
   for (const [incidence, color] of [[0, "#76ddf1"], [angle, "#ffba79"]]) {
     const shift = propagate(beforeStop, 0, Math.tan(incidence)).height;
     const center = Math.abs(pupilScale) > 1e-8 ? -shift / pupilScale : 0;
     for (let i = -2; i <= 2; i++) {
-      const y = center + i * pupilDiameter / 4 * 0.99;
+      const y = center + i * bundleStep(layout);
       const points = trace(rayProfile, stop, y, incidence, start, end, onHit);
       onPath?.(points, color);
     }
@@ -889,9 +913,8 @@ function draw() {
   const geometryInvalid = overlaps.length > 0;
   const last = profile.at(-1).x;
   const { focalLength, focus } = paraxial(profile);
-  const focusDistance = focus - last;
-  refocus.disabled = geometryInvalid || focalLength <= 0 || !Number.isFinite(focusDistance) ||
-    focusDistance < 3 || focusDistance > 250;
+  refocus.disabled = centerRayFocus(profile, layout) === null;
+  refocus.title = refocus.disabled ? "The inner on-axis rays have no reachable focus." : "Focus the inner on-axis rays";
   focal.textContent = !geometryInvalid && Number.isFinite(focalLength) ? mm(focalLength) : "—";
   tstop.textContent = layout.canTrace && focalLength > 0 && Number.isFinite(focalLength)
     ? "T" + format.format(focalLength / (pupilDiameter * Math.sqrt(transmission)))

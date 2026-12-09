@@ -6,7 +6,7 @@ The diagram shows a meridional cross-section with two ray bundles from infinity.
 
 Move the **Iris** card with its arrow buttons to place it before, between, or after the lenses. Between lenses, set **Air gap to iris** on the preceding lens and **Air gap to next element** on the Iris card. Both distances are measured along the optical axis from the adjacent lens vertices. When the iris follows the last lens, use **Air gap to iris** on that lens card to set the clearance from the rearmost point of the glass to the iris plane. If there is insufficient clearance for the iris, increase the air gap.
 
-Sensor distance is measured from the vertex of the final lens surface. Use **Set to focus** to move the sensor to the paraxial focus. The sensor height determines the length of the sensor line in the cross-section.
+Sensor distance is measured from the vertex of the final lens surface. Use **Set to focus** to move the sensor to the crossing of the two inner on-axis rays. The sensor height determines the length of the sensor line in the cross-section.
 
 Choose each element's glass from the **Glass** menu. The SCHOTT presets use refractive indices at 587.6 nm from the original Lens Builder catalog. The raytrace uses that single wavelength. Both elements start with generic glass at an index of 1.52.
 
