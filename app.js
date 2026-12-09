@@ -192,6 +192,31 @@ function slider(box, state, key, name, min, max, step, unit = "mm", isRadius = f
 function renderAssembly(focusId) {
   diameterNotes.clear();
   controls.querySelectorAll(".assembly-item").forEach(box => box.remove());
+  const irisIndex = assembly.indexOf(irisItem);
+  const irisGap = airGaps[irisIndex - 1];
+  if (irisGap && irisItem.offset === undefined) {
+    const profile = surfaces();
+    const irisX = irisPlane(profile, irisIndex * 2);
+    if (irisX !== null) irisItem.offset = irisX - profile[irisIndex * 2 - 1].x;
+  }
+  const gapToIris = {
+    get width() { return irisItem.offset ?? irisGap.width / 2; },
+    set width(value) {
+      irisGap.width = value + gapAfterIris.width;
+      irisItem.offset = value;
+    },
+  };
+  const gapAfterIris = {
+    get width() {
+      return irisGap ? Math.max(0, irisGap.width - gapToIris.width) : -(irisItem.offset ?? frontIrisX);
+    },
+    set width(value) {
+      if (irisGap) {
+        irisItem.offset = gapToIris.width;
+        irisGap.width = irisItem.offset + value;
+      } else irisItem.offset = -value;
+    },
+  };
   let lensIndex = 0;
   assembly.forEach((element, index) => {
     const isIris = element === irisItem;
@@ -221,6 +246,7 @@ function renderAssembly(focusId) {
 
     if (isIris) {
       slider(box, settings, "aperture", "Opening diameter", 2, 24, 0.1);
+      if (assembly[index + 1]) slider(box, gapAfterIris, "width", "Air gap to next element", 0, 28, 0.1);
       return;
     }
 
@@ -269,9 +295,10 @@ function renderAssembly(focusId) {
     box.append(diameterNote);
     diameterNotes.set(element.id, diameterNote);
     const gap = airGaps[gapIndex];
-    if (gap) slider(box, gap, "width", "Air gap", 0, 28, 0.1);
-    if (assembly[index + 1] === irisItem && index + 2 === assembly.length) {
-      slider(box, rearIrisGap, "width", "Air gap to iris", 0, 28, 0.1);
+    if (assembly[index + 1] === irisItem) {
+      slider(box, gap ? gapToIris : rearIrisGap, "width", "Air gap to iris", 0, 28, 0.1);
+    } else if (gap) {
+      slider(box, gap, "width", "Air gap", 0, 28, 0.1);
     }
   });
 }
@@ -352,7 +379,7 @@ function irisPlane(profile, stopIndex) {
   const right = front.x + Math.min(0, sag(front.r, front.height));
   if (irisItem.offset !== undefined) {
     const x = rear.x + irisItem.offset;
-    return x >= rear.x && x <= front.x ? x : null;
+    return x >= rear.x - 1e-8 && x <= front.x + 1e-8 ? x : null;
   }
   return right > left ? (left + right) / 2 : null;
 }
