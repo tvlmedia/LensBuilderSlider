@@ -409,7 +409,7 @@ function irisPlane(profile, stopIndex) {
 
 function buildLensJson() {
   const profile = surfaces();
-  const { stopIndex, irisX, end: imageX, overlaps } = rayLayout(profile);
+  const { stopIndex, irisX, end: imageX, overlaps, pupilDiameter } = rayLayout(profile);
   if (overlaps.length) throw new Error(overlaps[0]);
   if (profile.some(surface => surface.height === 0)) throw new Error("A lens has no usable diameter.");
   if (irisX === null) throw new Error("The air gap is too narrow for the iris.");
@@ -453,6 +453,7 @@ function buildLensJson() {
     })),
     sensor: { name: sensor.value, width, height },
     fieldAngleDeg: settings.angle,
+    entrancePupilDiameter: pupilDiameter,
     import_options: {
       use_same_ap_for_optics_and_mechanics: true,
       preserve_optical_apertures: true,
@@ -499,6 +500,7 @@ function buildZemaxText() {
     "NAME " + design.name,
     "UNIT MM",
     "GCAT SCHOTT",
+    "ENPD " + design.entrancePupilDiameter,
     "WAVM 1 0.5876 1",
     "PWAV 1",
     "FTYP 0",
@@ -513,6 +515,9 @@ function buildZemaxText() {
       "  DISZ " + (index === 0 ? "INFINITY" : surface.t),
       "  DIAM " + surface.ap_optical,
     );
+    if (surface.type !== "OBJ" && surface.type !== "IMS") {
+      lines.push("  CLAP 0 " + surface.ap_optical + " 0");
+    }
     if (surface.stop) lines.push("  STOP");
     if (surface.glass === "GENERIC GLASS") {
       lines.push("  COMM Generic glass (approximate constant index)",
@@ -591,6 +596,12 @@ function readZemax(text) {
       case "DIAM":
         if (row) row.ap = value;
         break;
+      case "CLAP":
+        if (row) {
+          if (args.length > 1 && value !== 0) throw new Error("Annular apertures are unsupported.");
+          row.clearAperture = Number(args[1] ?? args[0]);
+        }
+        break;
       case "GLAS":
         if (row) Object.assign(row, { glass: args[0], nd: Number(args[3]), vd: Number(args[4]) });
         break;
@@ -605,7 +616,7 @@ function readZemax(text) {
     fieldAngleDeg: angle,
     surfaces: rows.map((surface, index) => ({
       ...surface, type: index === 0 ? "OBJ" : index === rows.length - 1 ? "IMS" : String(index),
-      R: surface.R * unit, t: surface.t * unit, ap: surface.ap * unit,
+      R: surface.R * unit, t: surface.t * unit, ap: (surface.clearAperture ?? surface.ap) * unit,
     })),
   };
 }

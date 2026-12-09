@@ -21,3 +21,5 @@ Use **Paste JSON** or **Paste Zemax** to replace the current design with a seque
 **Auto-edge to rays** sets each hit element’s diameter from the largest ray height on either face, plus 0.5 mm radial clearance, rounded to the nearest 0.5 mm of diameter. The button first widens any interfering air gaps, then traces the on-axis and off-axis bundles for the fit. It checks clearance once more after fitting the diameters. Diameter remains editable. The effective diameter is capped to maintain at least 1 mm edge thickness. Lens-to-lens and lens-to-iris collisions are reported in the diagram.
 
 Each lens has a straight rim at its effective semi-diameter. The rim joins the front and rear faces. Rays that hit the rim or miss the clear aperture are vignetted individually.
+
+Zemax export writes the effective clear semi-diameters as explicit circular apertures (`CLAP`) and sets the system aperture to Slider’s calculated entrance-pupil diameter (`ENPD`). This keeps importers that calculate automatic semi-diameters from replacing the lens apertures.
